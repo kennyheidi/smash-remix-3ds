@@ -36,7 +36,7 @@ def blz(data):
 
 def main():
     ap=argparse.ArgumentParser();ap.add_argument('--profile',choices=list(PROFILES),default='fresh');ap.add_argument('--ask-rom',action='store_true');args=ap.parse_args()
-    root=OUT/('romfs-ask' if args.ask_rom else 'romfs')
+    root=OUT/('romfs-empty' if args.profile=='empty' else 'romfs-ask' if args.ask_rom else 'romfs')
     stem=PROFILES[args.profile]['stem']
     folder=OUT/'package'/(args.profile+('-ask' if args.ask_rom else ''));raw=(folder/(stem+'.cia')).read_bytes()
     hdr,_,_,cert,ticketSize,tmdSize,metaSize,size=struct.unpack_from('<IHHIIIIQ',raw)

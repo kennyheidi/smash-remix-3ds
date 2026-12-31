@@ -1,0 +1,11 @@
+# The tools this port is built with, for scripts/build-in-container.sh. Everything is pinned and checked.
+FROM docker.io/devkitpro/devkitarm@sha256:15b79ce75822c289538d8153da5fa7aafe5e6adc32ad8a575a197beca0f0761b AS sdk
+FROM registry.fedoraproject.org/fedora:43
+RUN dnf install -y --setopt=install_weak_deps=False clang lld llvm python3 python3-pillow git gcc gcc-c++ unzip diffutils dejavu-sans-fonts dejavu-sans-mono-fonts && dnf clean all
+COPY --from=sdk /opt/devkitpro /opt/devkitpro
+RUN mkdir -p /opt/cia /opt/llvm && cd /tmp \
+ && curl -fsSL -o m.zip https://github.com/3DSGuy/Project_CTR/releases/download/makerom-v0.19.0/makerom-v0.19.0-ubuntu_x86_64.zip \
+ && curl -fsSL -o b.zip https://github.com/Epicpkmn11/bannertool/releases/download/v1.2.2/bannertool.zip \
+ && printf '%s  %s\n' 287b809dec064e0ad597e3d272c49ecb7eed41693d5ee6fef9d8a8aa24c2497e m.zip e4259c08fe8944ebadd5f4b96f9a8603e5427338074cfc46323fbbc3410d51ed b.zip | sha256sum -c \
+ && unzip -q m.zip -d /opt/cia && unzip -q b.zip -d /tmp/b && cp /tmp/b/linux-x86_64/bannertool /opt/cia/ && chmod +x /opt/cia/* && rm -rf /tmp/*.zip /tmp/b \
+ && for t in clang clang++ ld.lld llvm-ar llvm-nm llvm-objcopy llvm-ranlib; do printf '#!/bin/sh\nexec %s "$@"\n' "$(command -v $t)" > /opt/llvm/$t.exe; done && chmod +x /opt/llvm/*

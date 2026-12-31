@@ -19,6 +19,7 @@ PROFILES={
     'unlocked':dict(name='Smash Remix: All Unlocked',process='SRemixU',unique=0xFF64B,product='CTR-P-SRMU',stem='smashremix-unlocked'),
     'old3ds':dict(name='Smash Remix Old 3DS Test',process='SRemixO',unique=0xFF64D,product='CTR-P-SRMO',stem='smashremix-old3ds'),
     'cooptest':dict(name='Smash Remix Co-op Test',process='SRemixC',unique=0xFF64C,product='CTR-P-SRMC',stem='smashremix-coop'),
+    'empty':dict(name='Smash Remix SD Test',process='SRemixE',unique=0xFF64E,product='CTR-P-SRME',stem='smashremix-empty'),
 }
 TITLE_VERSION=10
 MEMORY_MB=178
@@ -33,7 +34,11 @@ def main():
     old=args.profile=='old3ds';profile=PROFILES[args.profile];built=args.variant+('-unlocked' if args.profile=='unlocked' else '')
     dst=OUT/'package'/(args.profile+('-ask' if args.ask_rom else ''));dst.mkdir(parents=True,exist_ok=True)
     romfs=OUT/'romfs'
-    if args.ask_rom:
+    if args.profile=='empty':       # no data at all: everything is read from the SD card (src/rom_setup.c)
+        romfs=OUT/'romfs-empty';romfs.mkdir(exist_ok=True)
+        (romfs/'empty.txt').write_text('ROM and rom.patch: sdmc:/3ds/remix/\n')
+        assert [p.name for p in romfs.iterdir()]==['empty.txt']
+    elif args.ask_rom:
         romfs=OUT/'romfs-ask';romfs.mkdir(exist_ok=True)
         ready=ROOT/'assets/rom.patch'   # from tools/unpack_rom_patch.py
         if ready.exists():shutil.copy2(ready,romfs/'rom.patch')

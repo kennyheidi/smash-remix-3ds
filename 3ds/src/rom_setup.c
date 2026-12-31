@@ -1,5 +1,7 @@
 /* First start of the public release: finds the player's Smash Remix 2.0.1 ROM in sdmc:/3ds/remix, checks it and
- * rebuilds the game data from it. Builds that carry the data themselves have no rom.patch and pass straight through. */
+ * rebuilds the game data from it. Builds that carry the data themselves have no rom.patch and pass straight through. A build
+ * that carries neither (package.py --empty) reads rom.patch from sdmc:/3ds/remix as well. */
+#include "native_profile.h"
 #include "rom_patch.h"
 #include <3ds.h>
 #include <dirent.h>
@@ -10,8 +12,9 @@
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <unistd.h>
-#define PATCH "romfs:/rom.patch"
 #define ROM_DIR "sdmc:/3ds/remix"
+#define PATCH_INSIDE "romfs:/rom.patch"
+#define PATCH_CARD ROM_DIR "/rom.patch"
 #define DATA_VERSION "/data.id"
 static PrintConsole top,bottom;
 static char romPath[320],message[512];
@@ -86,26 +89,38 @@ static int find(uint32_t size,uint32_t crc){
     if(!seen)snprintf(message,sizeof(message),"   There is no ROM in that folder yet.\n\n");
     return 1;
 }
+static int exists(const char* path){FILE* f=fopen(path,"rb");if(f)fclose(f);return f!=NULL;}
 static uint32_t storedId(const char* path){uint32_t v=0;FILE* f=fopen(path,"rb");if(f){if(fread(&v,4,1,f)!=1)v=0;fclose(f);}return v;}
 int romSetupRun(const char* dataDir){
     uint32_t size=0,crc=0;uint64_t bytes=0;char stamp[160];
-    uint32_t id=romPatchId(PATCH,&size,&crc,&bytes);
-    if(!id)return 0;
+    const char* patch=PATCH_INSIDE;
+    uint32_t id=romPatchId(patch,&size,&crc,&bytes);
     snprintf(stamp,sizeof(stamp),"%s" DATA_VERSION,dataDir);
-    if(storedId(stamp)==id)return 0;
+    if(!id){
+        if(exists("romfs:/reloc.pak")||exists(SSB_DATA_DIR "/reloc.pak"))return 0;
+        patch=PATCH_CARD;id=romPatchId(patch,&size,&crc,&bytes);
+        if(!id&&storedId(stamp))return 0;       /* built before; the patch is no longer needed */
+    }
+    if(id&&storedId(stamp)==id)return 0;
     mkdir(ROM_DIR,0777);mkdir(dataDir,0777);
     aptSetSleepAllowed(false);
     consoleInit(GFX_TOP,&top);consoleInit(GFX_BOTTOM,&bottom);credits();
     int result=1;const char* problem="Smash Remix 2.0.1 ROM needed";
     for(;;){
-        int found=find(size,crc);
+        int found=1;
+        if(!id)id=romPatchId(patch,&size,&crc,&bytes);
+        if(id)found=find(size,crc);
+        else{
+            problem="rom.patch needed";
+            snprintf(message,sizeof(message),"   This build is empty: it also needs the file\n   rom.patch in that folder.\n\n");
+        }
         if(found==2)break;
         if(!found){
             remove(stamp);header();
             printf("   ROM found. The game files are built once from\n   it; this takes a few minutes and about %u MB.\n\n"
                 "   Please leave the console on.\n   Hold START to stop.\n",(unsigned)(bytes>>20)+1);
             struct statvfs disk;
-            int e=!statvfs("sdmc:/",&disk)&&(uint64_t)disk.f_bavail*disk.f_frsize<bytes+(8<<20)?ROM_PATCH_WRITE:romPatchApply(PATCH,romPath,dataDir,making);
+            int e=!statvfs("sdmc:/",&disk)&&(uint64_t)disk.f_bavail*disk.f_frsize<bytes+(8<<20)?ROM_PATCH_WRITE:romPatchApply(patch,romPath,dataDir,making);
             if(!e){
                 FILE* f=fopen(stamp,"wb");
                 if(f){int ok=fwrite(&id,4,1,f)==1;if(!fclose(f)&&ok){result=0;break;}}
