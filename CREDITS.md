@@ -1,7 +1,5 @@
 # Credits
 
-This port stands on other people's work. Thank you to all of them. None of them made or approved this version.
-
 ## The people behind this port
 
 | Who | What |
@@ -15,6 +13,8 @@ This port stands on other people's work. Thank you to all of them. None of them 
 Code, moves, animations and model conversion were made with the help of AI (Claude by Anthropic).
 
 ## What it is built on
+
+This port stands on other people's work. Thank you to all of them. None of them made or approved this version.
 
 | Work | By |
 | --- | --- |
