@@ -16,3 +16,4 @@
 __pycache__/
 *.pyc
 /dist/
+/include/remix_removed_fighters.h

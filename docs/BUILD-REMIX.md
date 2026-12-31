@@ -12,6 +12,18 @@ scripts/build-in-container.sh /path/to/smashremix-2.0.1.z64 download new
 
 `download` fetches `rom.patch` from the release and checks it; a path to your own copy works too. Then `new`, `old`, `both`, or `empty` (a CIA without any data, which reads the ROM and `rom.patch` from `/3ds/remix/` on the SD card). Tested on Linux with Podman. The rest of this page does the same by hand.
 
+### Without some fighters
+
+```bash
+scripts/build-in-container.sh --without tifa,gex /path/to/smashremix-2.0.1.z64 download new
+```
+
+The [build page](https://kennyheidi.github.io/smash-remix-3ds/) writes this line for you. By hand it is `python3 tools/choose_fighters.py --without tifa,gex` in `3ds/`, before `tools/build.py`; without `--without`, everybody is back. The names:
+
+`marina dr-mario luigi mario donkey-kong link samus captain-falcon ganondorf sonic dedede young-link ness yoshi kirby fox pikachu jigglypuff falco sheik goemon crash wario peach bowser wolf conker mewtwo marth banjo`, and from the "+" list `dark-samus lucas peppy slippy roy dr-luigi lanky-kong dragon-king ebisumaru mad-piano pichu young-zelda gilbert cloud tifa gex brian shantae`.
+
+These fighters, with their Japanese, European and polygon versions, are gone from the select screens, Random, the title screen's demos, Remix 1P and All-Star. If too few are left for a mode, some opponents come more than once. Fixed line-ups stay as they are: the classic 1P Game, bosses, the Kirby team, the "how to play" film, the 12 Character Battle presets and the Characters screen. The CIA does not get smaller, because fighters share data. At least four have to stay, one of them from the grid.
+
 Built on 64-bit Linux. You need Python 3.10+ with `3ds/requirements.txt`, a C compiler, Git, the tools listed in [BUILD-3DS.md](BUILD-3DS.md) (devkitARM with libctru and citro3d, LLVM, picasso, 3dsxtool, bannertool, makerom) and your own Smash Remix 2.0.1 ROM.
 
 The scripts call the LLVM programs by their Windows names (`clang.exe`, `clang++.exe`, `ld.lld.exe`, `llvm-ar.exe`, `llvm-nm.exe`, `llvm-objcopy.exe`, `llvm-ranlib.exe`). On Linux, put small shell scripts with those names in one folder that start the real programs, and set `llvm_bin` to it.

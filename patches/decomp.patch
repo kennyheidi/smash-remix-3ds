@@ -10715,18 +10715,19 @@ index 2da9429..813edb5 100644
          return MNREMIX_STAGE_VARIANT_NONE;
      }
 diff --git a/src/mn/mnplayers/mnplayers1pbonus.c b/src/mn/mnplayers/mnplayers1pbonus.c
-index 4c94e23..e78ba96 100644
+index 4c94e23..255f869 100644
 --- a/src/mn/mnplayers/mnplayers1pbonus.c
 +++ b/src/mn/mnplayers/mnplayers1pbonus.c
-@@ -18,6 +18,7 @@ extern float port_widescreen_clip_x_scale(void);
+@@ -18,6 +18,8 @@ extern float port_widescreen_clip_x_scale(void);
  #endif
  #ifdef REGION_REMIX
  #include "remix/remix_css_data.h"
++#include "remix/remix_css_roster.h"
 +#include "remix/remix_added_fighters.h"
  #include "gm/gmremixmenumusic.h"
  #include "mn/mnplayers/mnremixcss.h"
  #include "mn/mnplayers/mnremixcsstoken.h"
-@@ -324,18 +325,26 @@ void func_ovl29_80131F6C(void)
+@@ -324,18 +326,26 @@ void func_ovl29_80131F6C(void)
  	return;
  }
  
@@ -10753,7 +10754,16 @@ index 4c94e23..e78ba96 100644
  	sMNPlayers1PBonusSlot.is_selected = TRUE;
  	sMNPlayers1PBonusSlot.holder_player = GMCOMMON_PLAYERS_MAX;
  	sMNPlayers1PBonusSlot.cursor_status = nMNPlayersCursorStatusHover;
-@@ -711,7 +720,7 @@ void mnPlayers1PBonusMakeRemixNameAndEmblem(GObj *gobj, s32 fkind)
+@@ -670,7 +680,7 @@ void mnPlayers1PBonusMakePortraitAll(void)
+ #ifdef REGION_REMIX
+ 	s32 slot;
+ 
+-	for (slot = 0; slot < REMIX_CSS_NUM_SLOTS; slot++)
++	for (slot = 0; slot < remixCssSlotCount(); slot++)
+ 	{
+ 		mnPlayers1PBonusMakeRemixPortrait(slot);
+ 	}
+@@ -711,7 +721,7 @@ void mnPlayers1PBonusMakeRemixNameAndEmblem(GObj *gobj, s32 fkind)
  	sobj->pos.x = 68.0F;
  	sobj->pos.y = 144.0F;
  
@@ -10762,7 +10772,7 @@ index 4c94e23..e78ba96 100644
  	sobj->sprite.attr &= ~SP_FASTCOPY;
  	sobj->sprite.attr |= SP_TRANSPARENT;
  	sobj->pos.x = 66.0F;
-@@ -1889,9 +1898,9 @@ void mnPlayers1PBonusUpdateNameAndEmblem(s32 player)
+@@ -1889,9 +1899,9 @@ void mnPlayers1PBonusUpdateNameAndEmblem(s32 player)
  	else
  	{
  		sMNPlayers1PBonusSlot.name_emblem_gobj->flags = GOBJ_FLAG_NONE;
@@ -10774,7 +10784,7 @@ index 4c94e23..e78ba96 100644
  		mnPlayers1PBonusMakeNameAndEmblem(sMNPlayers1PBonusSlot.name_emblem_gobj, player, sMNPlayers1PBonusSlot.fkind);
  	}
  }
-@@ -1993,10 +2002,16 @@ void mnPlayers1PBonusAnnounceFighter(s32 player, s32 slot)
+@@ -1993,10 +2003,16 @@ void mnPlayers1PBonusAnnounceFighter(s32 player, s32 slot)
  
  #ifdef REGION_REMIX
  	sMNPlayers1PBonusSlot.p_sfx = NULL;
@@ -10793,7 +10803,7 @@ index 4c94e23..e78ba96 100644
  #else
  #ifdef PORT
  	/* Synth fkinds OOB the 12-wide announce table. CE's AnnounceFighter hook
-@@ -2416,6 +2431,10 @@ void mnPlayers1PBonusUpdateCostume(s32 player, s32 select_button)
+@@ -2416,6 +2432,10 @@ void mnPlayers1PBonusUpdateCostume(s32 player, s32 select_button)
  	sMNPlayers1PBonusSlot.costume = costume;
  
  	func_800269C0_275C0(nSYAudioFGMMenuScroll2);
@@ -10805,18 +10815,19 @@ index 4c94e23..e78ba96 100644
  
  // 0x80135634
 diff --git a/src/mn/mnplayers/mnplayers1pgame.c b/src/mn/mnplayers/mnplayers1pgame.c
-index 1b9baae..8abae7e 100644
+index 1b9baae..96ec22e 100644
 --- a/src/mn/mnplayers/mnplayers1pgame.c
 +++ b/src/mn/mnplayers/mnplayers1pgame.c
-@@ -20,6 +20,7 @@ extern float port_widescreen_clip_x_scale(void);
+@@ -20,6 +20,8 @@ extern float port_widescreen_clip_x_scale(void);
  #endif
  #ifdef REGION_REMIX
  #include "remix/remix_css_data.h"
++#include "remix/remix_css_roster.h"
 +#include "remix/remix_added_fighters.h"
  #include "gm/gmremixmenumusic.h"
  #include "mn/mnplayers/mnremixcss.h"
  #include "mn/mnplayers/mnremixcsstoken.h"
-@@ -474,18 +475,26 @@ void mnPlayers1PGameMakeString(GObj *gobj, const char *str, f32 x, f32 y, u32 *c
+@@ -474,18 +476,26 @@ void mnPlayers1PGameMakeString(GObj *gobj, const char *str, f32 x, f32 y, u32 *c
  	}
  }
  
@@ -10843,7 +10854,16 @@ index 1b9baae..8abae7e 100644
  	sMNPlayers1PGameSlot.is_selected = TRUE;
  	sMNPlayers1PGameSlot.holder_player = GMCOMMON_PLAYERS_MAX;
  	sMNPlayers1PGameSlot.cursor_status = nMNPlayersCursorStatusHover;
-@@ -853,7 +862,7 @@ void mnPlayers1PGameMakeRemixNameAndEmblem(GObj *gobj, s32 fkind)
+@@ -813,7 +823,7 @@ void mnPlayers1PGameMakePortraitAll(void)
+ #ifdef REGION_REMIX
+ 	s32 slot;
+ 
+-	for (slot = 0; slot < REMIX_CSS_NUM_SLOTS; slot++)
++	for (slot = 0; slot < remixCssSlotCount(); slot++)
+ 	{
+ 		mnPlayers1PGameMakeRemixPortrait(slot);
+ 	}
+@@ -853,7 +863,7 @@ void mnPlayers1PGameMakeRemixNameAndEmblem(GObj *gobj, s32 fkind)
  	sobj->pos.x = 35.0F;
  	sobj->pos.y = 144.0F;
  
@@ -10852,7 +10872,7 @@ index 1b9baae..8abae7e 100644
  	sobj->sprite.attr &= ~SP_FASTCOPY;
  	sobj->sprite.attr |= SP_TRANSPARENT;
  	sobj->pos.x = 33.0F;
-@@ -1646,6 +1655,10 @@ u32 mnPlayers1PGameGetHiScore(s32 fkind)
+@@ -1646,6 +1656,10 @@ u32 mnPlayers1PGameGetHiScore(s32 fkind)
  		return sc1PRemixScoreGetHiScore(fkind);
  	}
  #endif
@@ -10863,7 +10883,7 @@ index 1b9baae..8abae7e 100644
  	return gSCManagerBackupData.spgame_records[fkind].spgame_hiscore;
  }
  
-@@ -1684,7 +1697,7 @@ void mnPlayers1PGameMakeHiScore(void)
+@@ -1684,7 +1698,7 @@ void mnPlayers1PGameMakeHiScore(void)
  		mnPlayers1PGameMakeNumber(gobj, mnPlayers1PGameGetHiScore(fkind), 256.0F, 198.0F, number_colors, 8, TRUE);
  
  #ifdef REGION_REMIX
@@ -10872,7 +10892,7 @@ index 1b9baae..8abae7e 100644
  #else
  		best_difficulty = gSCManagerBackupData.spgame_records[fkind].spgame_best_difficulty;
  #endif
-@@ -1712,6 +1725,10 @@ u32 mnPlayers1PGameGetBonusCount(s32 fkind)
+@@ -1712,6 +1726,10 @@ u32 mnPlayers1PGameGetBonusCount(s32 fkind)
  		return sc1PRemixScoreGetBonusCount(fkind);
  	}
  #endif
@@ -10883,7 +10903,7 @@ index 1b9baae..8abae7e 100644
  	return gSCManagerBackupData.spgame_records[fkind].spgame_total_bonuses;
  }
  
-@@ -2299,9 +2316,9 @@ void mnPlayers1PGameUpdateNameAndEmblem(s32 player)
+@@ -2299,9 +2317,9 @@ void mnPlayers1PGameUpdateNameAndEmblem(s32 player)
  	{
  		sMNPlayers1PGameSlot.name_emblem_gobj->flags = GOBJ_FLAG_NONE;
  #ifdef PORT
@@ -10895,7 +10915,7 @@ index 1b9baae..8abae7e 100644
  		mnPlayers1PGameMakeNameAndEmblem(sMNPlayers1PGameSlot.name_emblem_gobj, player, sMNPlayers1PGameSlot.fkind);
  		}
  #else
-@@ -2400,10 +2417,16 @@ void mnPlayers1PGameAnnounceFighter(s32 player, s32 slot)
+@@ -2400,10 +2418,16 @@ void mnPlayers1PGameAnnounceFighter(s32 player, s32 slot)
  
  #ifdef REGION_REMIX
  	sMNPlayers1PGameSlot.p_sfx = NULL;
@@ -10914,7 +10934,7 @@ index 1b9baae..8abae7e 100644
  #else
  #ifdef PORT
  	/* Synth fkinds OOB the 12-wide announce table. CE's AnnounceFighter hook
-@@ -2977,6 +3000,10 @@ void mnPlayers1PGameUpdateCostume(s32 player, s32 select_button)
+@@ -2977,6 +3001,10 @@ void mnPlayers1PGameUpdateCostume(s32 player, s32 select_button)
  	mnPlayers1PGameMakeStock(sMNPlayers1PGameStockValue, sMNPlayers1PGameSlot.fkind);
  
  	func_800269C0_275C0(nSYAudioFGMMenuScroll2);
@@ -10926,18 +10946,19 @@ index 1b9baae..8abae7e 100644
  
  // 0x80136BAC
 diff --git a/src/mn/mnplayers/mnplayers1ptraining.c b/src/mn/mnplayers/mnplayers1ptraining.c
-index 9713da6..38365f6 100644
+index 9713da6..dbe318b 100644
 --- a/src/mn/mnplayers/mnplayers1ptraining.c
 +++ b/src/mn/mnplayers/mnplayers1ptraining.c
-@@ -17,6 +17,7 @@ extern float port_widescreen_clip_x_scale(void);
+@@ -17,6 +17,8 @@ extern float port_widescreen_clip_x_scale(void);
  #ifdef REGION_REMIX
  #include <string.h>
  #include "remix/remix_css_data.h"
++#include "remix/remix_css_roster.h"
 +#include "remix/remix_added_fighters.h"
  #include "gm/gmremixmenumusic.h"
  #include "mn/mnplayers/mnremixcostumes.h"
  #include "mn/mnplayers/mnremixsonicclassic.h"
-@@ -169,6 +170,8 @@ void mnPlayers1PTrainingFuncLights(Gfx **dls)
+@@ -169,6 +171,8 @@ void mnPlayers1PTrainingFuncLights(Gfx **dls)
  	ftDisplayLightsDrawReflect(dls, scSubsysFighterGetLightAngleX(), scSubsysFighterGetLightAngleY());
  }
  
@@ -10946,7 +10967,7 @@ index 9713da6..38365f6 100644
  // 0x80131B58
  void mnPlayers1PTrainingSelectFighterPuck(s32 player, s32 select_button)
  {
-@@ -191,6 +194,10 @@ void mnPlayers1PTrainingSelectFighterPuck(s32 player, s32 select_button)
+@@ -191,6 +195,10 @@ void mnPlayers1PTrainingSelectFighterPuck(s32 player, s32 select_button)
  		sMNPlayers1PTrainingSlots[held_player].costume = costume;
  	}
  	sMNPlayers1PTrainingSlots[held_player].is_selected = TRUE;
@@ -10957,7 +10978,16 @@ index 9713da6..38365f6 100644
  
  	mnPlayers1PTrainingUpdateCursorPlacementPriorities(player, held_player);
  
-@@ -570,7 +577,7 @@ void mnPlayers1PTrainingMakeRemixNameAndEmblem(GObj *gobj, s32 player, s32 fkind
+@@ -518,7 +526,7 @@ void mnPlayers1PTrainingMakePortraitAll(void)
+ #ifdef REGION_REMIX
+ 	s32 slot;
+ 
+-	for (slot = 0; slot < REMIX_CSS_NUM_SLOTS; slot++)
++	for (slot = 0; slot < remixCssSlotCount(); slot++)
+ 	{
+ 		mnPlayers1PTrainingMakeRemixPortrait(slot);
+ 	}
+@@ -570,7 +578,7 @@ void mnPlayers1PTrainingMakeRemixNameAndEmblem(GObj *gobj, s32 player, s32 fkind
  		sobj->pos.x = 195.0F;
  		sobj->pos.y = 144.0F;
  	}
@@ -10966,7 +10996,7 @@ index 9713da6..38365f6 100644
  	sobj->sprite.attr &= ~SP_FASTCOPY;
  	sobj->sprite.attr |= SP_TRANSPARENT;
  
-@@ -1585,9 +1592,9 @@ void mnPlayers1PTrainingUpdateNameAndEmblem(s32 player)
+@@ -1585,9 +1593,9 @@ void mnPlayers1PTrainingUpdateNameAndEmblem(s32 player)
  	{
  		sMNPlayers1PTrainingSlots[player].name_emblem_gobj->flags = GOBJ_FLAG_NONE;
  #ifdef PORT
@@ -10978,7 +11008,7 @@ index 9713da6..38365f6 100644
  			mnPlayers1PTrainingMakeNameAndEmblem(sMNPlayers1PTrainingSlots[player].name_emblem_gobj, player, sMNPlayers1PTrainingSlots[player].fkind);
  		}
  #else
-@@ -1686,10 +1693,16 @@ void mnPlayers1PTrainingAnnounceFighter(s32 player, s32 slot)
+@@ -1686,10 +1694,16 @@ void mnPlayers1PTrainingAnnounceFighter(s32 player, s32 slot)
  
  #ifdef REGION_REMIX
  	sMNPlayers1PTrainingSlots[player].p_sfx = NULL;
@@ -10997,7 +11027,7 @@ index 9713da6..38365f6 100644
  #else
  #ifdef PORT
  	/* Synth fkinds OOB the 12-wide announce table. CE's AnnounceFighter hook
-@@ -2327,6 +2340,10 @@ void mnPlayers1PTrainingUpdateCostume(s32 player, s32 select_button)
+@@ -2327,6 +2341,10 @@ void mnPlayers1PTrainingUpdateCostume(s32 player, s32 select_button)
  		func_800269C0_275C0(nSYAudioFGMMenuScroll2);
  	}
  #endif
@@ -11238,18 +11268,19 @@ index 39a6ca7..7efb883 100644
  
  #endif
 diff --git a/src/mn/mnplayers/mnplayersvs.c b/src/mn/mnplayers/mnplayersvs.c
-index f6e526a..7f97868 100644
+index f6e526a..dd7d99e 100644
 --- a/src/mn/mnplayers/mnplayersvs.c
 +++ b/src/mn/mnplayers/mnplayersvs.c
-@@ -22,6 +22,7 @@ extern int port_classic_coop_context(void);
+@@ -22,6 +22,8 @@ extern int port_classic_coop_context(void);
  #endif
  #ifdef REGION_REMIX
  #include "remix/remix_css_data.h"
++#include "remix/remix_css_roster.h"
 +#include "remix/remix_added_fighters.h"
  #include "remix/remix_roster_data.h"
  #include "gm/gmremixmenumusic.h"
  #include "mn/mnplayers/mnremixsonicclassic.h"
-@@ -65,6 +66,11 @@ extern int port_classic_coop_context(void);
+@@ -65,6 +67,11 @@ extern int port_classic_coop_context(void);
  #include "ft/ftremix/ftremixpartimage.h"
  #include "mn/mnplayers/mnremixcsspanelmenu.h"
  #include "mn/mnplayers/mnremixcsstextlayers.h"
@@ -11261,7 +11292,7 @@ index f6e526a..7f97868 100644
  #include "if/ifremixsprite.h"
  #include <string.h>
  #include "remix/remix_debug.h"
-@@ -261,6 +267,96 @@ LBFileNode sMNPlayersVSStatusBuffer[256];
+@@ -261,6 +268,96 @@ LBFileNode sMNPlayersVSStatusBuffer[256];
  // 0x8013C4A0
  void *sMNPlayersVSFiles[ARRAY_COUNT(dMNPlayersVSFileIDs)];
  
@@ -11358,7 +11389,7 @@ index f6e526a..7f97868 100644
  // // // // // // // // // // // //
  //                               //
  //           FUNCTIONS           //
-@@ -353,6 +449,10 @@ void mnPlayersVSSelectFighterPuck(s32 player, s32 select_button)
+@@ -353,6 +450,10 @@ void mnPlayersVSSelectFighterPuck(s32 player, s32 select_button)
  		ftParamInitAllParts(sMNPlayersVSSlots[held_player].player, costume, sMNPlayersVSSlots[held_player].shade);
  	}
  	sMNPlayersVSSlots[held_player].is_selected = TRUE;
@@ -11369,7 +11400,7 @@ index f6e526a..7f97868 100644
  
  	mnPlayersVSUpdateCursorPlacementPriorities(player, held_player);
  
-@@ -374,6 +474,9 @@ void mnPlayersVSSelectFighterPuck(s32 player, s32 select_button)
+@@ -374,6 +475,9 @@ void mnPlayersVSSelectFighterPuck(s32 player, s32 select_button)
  #if defined(PORT) && defined(REGION_REMIX)
  	mnPlayersVSTagTeamWriteSlot(held_player);
  #endif
@@ -11379,36 +11410,102 @@ index f6e526a..7f97868 100644
  }
  
  // 0x80131DC4
-@@ -578,6 +681,14 @@ s32 mnPlayersVSRemixGetPortrait(s32 fkind)
+@@ -547,17 +651,19 @@ s32 mnPlayersVSRemixSlotAtPoint(s32 pos_x, s32 pos_y)
+ 	{
+ 		return -1;
+ 	}
+-	return ((row / REMIX_CSS_PORTRAIT_HEIGHT) * REMIX_CSS_NUM_COLUMNS) + (col / REMIX_CSS_PORTRAIT_WIDTH);
++	row = ((row / REMIX_CSS_PORTRAIT_HEIGHT) * REMIX_CSS_NUM_COLUMNS) + (col / REMIX_CSS_PORTRAIT_WIDTH);
++
++	return (row < remixCssSlotCount()) ? row : -1;
+ }
+ 
+ /* Remix slots store Remix character ids, which equal port fkinds. */
+ s32 mnPlayersVSRemixGetFighterKind(s32 slot)
+ {
+-	if ((slot < 0) || (slot >= REMIX_CSS_NUM_SLOTS))
++	if ((slot < 0) || (slot >= remixCssSlotCount()))
+ 	{
+ 		return nFTKindNull;
+ 	}
+-	return kRemixCssSlotIds[slot];
++	return remixCssSlotFkind(slot);
+ }
+ 
+ /* Inverse of mnPlayersVSRemixGetFighterKind. A D-pad variant maps to the cell of the fighter it varies, a bonus fighter to
+@@ -571,28 +677,29 @@ s32 mnPlayersVSRemixGetPortrait(s32 fkind)
+ 	{
+ 		return MNREMIX_CSS_RANDOM_BOOKEND_SLOT;
+ 	}
+-	for (slot = 0; slot < REMIX_CSS_NUM_SLOTS; slot++)
++	for (slot = 0; slot < remixCssSlotCount(); slot++)
+ 	{
+-		if (kRemixCssSlotIds[slot] == fkind)
++		if (remixCssSlotFkind(slot) == fkind)
+ 		{
  			return slot;
  		}
  	}
+-	for (slot = 0; slot < REMIX_CSS_NUM_SLOTS; slot++)
 +	/* before the variants: an added fighter can have the number of a polygon, a variant of its original */
-+	for (slot = 0; slot < REMIX_CSS_NUM_BONUS_CHARS; slot++)
-+	{
-+		if (kRemixCssBonusIds[slot] == fkind)
-+		{
-+			return MNREMIX_CSS_BONUS_BOOKEND_SLOT;
-+		}
-+	}
- 	for (slot = 0; slot < REMIX_CSS_NUM_SLOTS; slot++)
++	for (slot = 0; slot < remixCssBonusCount(); slot++)
  	{
- 		for (variant_slot = 1; variant_slot <= MNREMIX_VARIANT_SLOT_COUNT; variant_slot++)
-@@ -588,13 +699,6 @@ s32 mnPlayersVSRemixGetPortrait(s32 fkind)
- 			}
+-		for (variant_slot = 1; variant_slot <= MNREMIX_VARIANT_SLOT_COUNT; variant_slot++)
++		if (remixCssBonusFkind(slot) == fkind)
+ 		{
+-			if (mnRemixVariantLookup(kRemixCssSlotIds[slot], variant_slot) == fkind)
+-			{
+-				return slot;
+-			}
++			return MNREMIX_CSS_BONUS_BOOKEND_SLOT;
  		}
  	}
 -	for (slot = 0; slot < REMIX_CSS_NUM_BONUS_CHARS; slot++)
--	{
++	for (slot = 0; slot < remixCssSlotCount(); slot++)
+ 	{
 -		if (kRemixCssBonusIds[slot] == fkind)
--		{
++		for (variant_slot = 1; variant_slot <= MNREMIX_VARIANT_SLOT_COUNT; variant_slot++)
+ 		{
 -			return MNREMIX_CSS_BONUS_BOOKEND_SLOT;
--		}
--	}
++			if (mnRemixVariantLookup(remixCssSlotFkind(slot), variant_slot) == fkind)
++			{
++				return slot;
++			}
+ 		}
+ 	}
  	return 0;
- }
+@@ -1005,8 +1112,10 @@ static s32 mnPlayersVSTwelveCBGetRosterCount(void)
+ 	{
+ 		for (index = 0; index < (s32)(sizeof(sMNPlayersVSTwelveCBRosterEntries) / sizeof(sMNPlayersVSTwelveCBRosterEntries[0])); index++)
+ 		{
+-			sMNPlayersVSTwelveCBRoster[index] = sMNPlayersVSTwelveCBRosterEntries[index].fkind;
+-			sMNPlayersVSTwelveCBRosterCount++;
++			if (remixFighterIsRemoved(sMNPlayersVSTwelveCBRosterEntries[index].fkind) == 0)
++			{
++				sMNPlayersVSTwelveCBRoster[sMNPlayersVSTwelveCBRosterCount++] = sMNPlayersVSTwelveCBRosterEntries[index].fkind;
++			}
+ 		}
+ 		sMNPlayersVSTwelveCBRoster[sMNPlayersVSTwelveCBRosterCount++] = REMIX_ID_RANDOM; /* entry_id_to_char_id ends with the Random placeholder */
+ 	}
+@@ -1025,7 +1134,7 @@ static int mnPlayersVSTwelveCBPickRandomFkind(void)
+ 	{
+ 		fkind = mnRemixRandomIntSafe(REMIX_CSS_NUM_CHARACTERS);
+ 	}
+-	while (mnRemixTwelveCBCustomRandomIsKept(fkind, gmRemixToggle(variant_random), kRemixRoster[fkind].variant_type) == 0);
++	while ((remixFighterIsRemoved(fkind) != 0) || (mnRemixTwelveCBCustomRandomIsKept(fkind, (remixCssHasOriginal() != 0) ? gmRemixToggle(variant_random) : 0, kRemixRoster[fkind].variant_type) == 0));
  
-@@ -1785,7 +1889,7 @@ void mnPlayersVSMakeRemixNameAndEmblem(GObj *gobj, s32 player, s32 fkind)
+ 	return fkind;
+ }
+@@ -1648,7 +1757,7 @@ void mnPlayersVSMakePortraitAll(void)
+ 	mnRemixCssBonusReset();
+ 	mnRemixCssIndicatorsReset();
+ 
+-	for (slot = 0; slot < REMIX_CSS_NUM_SLOTS; slot++)
++	for (slot = 0; slot < remixCssSlotCount(); slot++)
+ 	{
+ 		mnPlayersVSMakeRemixPortrait(slot);
+ 	}
+@@ -1785,7 +1894,7 @@ void mnPlayersVSMakeRemixNameAndEmblem(GObj *gobj, s32 player, s32 fkind)
  		sobj->sprite.green = 0x44;
  		sobj->sprite.blue = 0x44;
  	}
@@ -11417,7 +11514,7 @@ index f6e526a..7f97868 100644
  	sobj->pos.x = (mnPlayersVSGetPanelIndex(player) * 69) + 22;
  	sobj->pos.y = 201.0F;
  	sobj->sprite.attr &= ~SP_FASTCOPY;
-@@ -2657,6 +2761,10 @@ static sb32 mnPlayersVSCheckCoopOptionPress(GObj *gobj)
+@@ -2657,6 +2766,10 @@ static sb32 mnPlayersVSCheckCoopOptionPress(GObj *gobj)
  {
  	SObj *sobj = SObjGetStruct(gobj);
  
@@ -11428,7 +11525,7 @@ index f6e526a..7f97868 100644
  	if (mnPlayersCoopCheckArrowPress(sobj->pos.x, sobj->pos.y, MNPLAYERSCOOP_OPTION_LEVEL, &sMNPlayersVSClassicLevelValue) != FALSE)
  	{
  		return TRUE;
-@@ -3203,6 +3311,9 @@ void mnPlayersVSUpdateGateAll(void)
+@@ -3203,6 +3316,9 @@ void mnPlayersVSUpdateGateAll(void)
  					sMNPlayersVSSlots[i].fkind,
  					mnPlayersVSGetFreeCostumeRoyal(sMNPlayersVSSlots[i].fkind, i)
  				);
@@ -11438,7 +11535,7 @@ index f6e526a..7f97868 100644
  				sMNPlayersVSSlots[i].shade = mnPlayersVSGetShade(i);
  				ftParamInitAllParts(sMNPlayersVSSlots[i].player, sMNPlayersVSSlots[i].costume, sMNPlayersVSSlots[i].shade);
  			}
-@@ -3224,6 +3335,9 @@ void mnPlayersVSUpdateGateAll(void)
+@@ -3224,6 +3340,9 @@ void mnPlayersVSUpdateGateAll(void)
  			if (sMNPlayersVSSlots[i].fkind != nFTKindNull)
  			{
  				sMNPlayersVSSlots[i].costume = MNPLAYERSVS_GET_TEAM_COSTUME(i, sMNPlayersVSSlots[i].fkind, sMNPlayersVSSlots[i].team);
@@ -11448,7 +11545,7 @@ index f6e526a..7f97868 100644
  				sMNPlayersVSSlots[i].shade = mnPlayersVSGetShade(i);
  				ftParamInitAllParts(sMNPlayersVSSlots[i].player, sMNPlayersVSSlots[i].costume, sMNPlayersVSSlots[i].shade);
  			}
-@@ -3431,6 +3545,9 @@ sb32 mnPlayersVSCheckTeamSelectInRangeAll(GObj *gobj, s32 cursor_player)
+@@ -3431,6 +3550,9 @@ sb32 mnPlayersVSCheckTeamSelectInRangeAll(GObj *gobj, s32 cursor_player)
  			if (sMNPlayersVSSlots[player].fkind != nFTKindNull)
  			{
  				sMNPlayersVSSlots[player].costume = MNPLAYERSVS_GET_TEAM_COSTUME(player, sMNPlayersVSSlots[player].fkind, sMNPlayersVSSlots[player].team);
@@ -11458,7 +11555,7 @@ index f6e526a..7f97868 100644
  				sMNPlayersVSSlots[player].shade = shade = mnPlayersVSGetShade(player);
  				ftParamInitAllParts(sMNPlayersVSSlots[player].player, sMNPlayersVSSlots[player].costume, shade);
  			}
-@@ -4026,9 +4143,9 @@ void mnPlayersVSUpdateNameAndEmblem(s32 player)
+@@ -4026,9 +4148,9 @@ void mnPlayersVSUpdateNameAndEmblem(s32 player)
  	{
  		sMNPlayersVSSlots[player].name_emblem_gobj->flags = GOBJ_FLAG_NONE;
  #ifdef PORT
@@ -11470,7 +11567,7 @@ index f6e526a..7f97868 100644
  			mnPlayersVSMakeNameAndEmblem(sMNPlayersVSSlots[player].name_emblem_gobj, player, sMNPlayersVSSlots[player].fkind);
  		}
  #else
-@@ -4228,10 +4345,16 @@ void mnPlayersVSAnnounceFighter(s32 player, s32 slot)
+@@ -4228,10 +4350,16 @@ void mnPlayersVSAnnounceFighter(s32 player, s32 slot)
  
  #ifdef REGION_REMIX
  	sMNPlayersVSSlots[player].p_sfx = NULL;
@@ -11489,7 +11586,7 @@ index f6e526a..7f97868 100644
  #else
  #ifdef PORT
  	/* Synth fkinds OOB the 12-wide announce table. CE's AnnounceFighter hook
-@@ -5081,6 +5204,10 @@ void mnPlayersVSUpdateCostume(s32 player, s32 select_button)
+@@ -5081,6 +5209,10 @@ void mnPlayersVSUpdateCostume(s32 player, s32 select_button)
  		func_800269C0_275C0(nSYAudioFGMMenuScroll2);
  	}
  #endif
@@ -11500,7 +11597,7 @@ index f6e526a..7f97868 100644
  }
  
  // 0x80137F9C
-@@ -5166,6 +5293,12 @@ void mnPlayersVSBackToVSMode(void)
+@@ -5166,6 +5298,12 @@ void mnPlayersVSBackToVSMode(void)
  // 0x80138140
  void mnPlayersVSDetectBack(s32 player)
  {
@@ -11513,7 +11610,7 @@ index f6e526a..7f97868 100644
  	if (sMNPlayersVSSlots[player].is_hold_b != FALSE)
  	{
  		if (sMNPlayersVSSlots[player].hold_b_tics != 0)
-@@ -5845,10 +5978,14 @@ void mnPlayersVSPuckProcUpdate(GObj *gobj)
+@@ -5845,10 +5983,14 @@ void mnPlayersVSPuckProcUpdate(GObj *gobj)
  		if ((sMNPlayersVSSlots[player].is_selected == FALSE) && (fkind != sMNPlayersVSSlots[player].fkind))
  #endif
  		{
@@ -11528,7 +11625,7 @@ index f6e526a..7f97868 100644
  		}
  	}
  }
-@@ -6746,23 +6883,22 @@ sb32 mnPlayersVSCheckReady(void)
+@@ -6746,23 +6888,22 @@ sb32 mnPlayersVSCheckReady(void)
  
  #ifdef PORT
  	{
@@ -11558,7 +11655,7 @@ index f6e526a..7f97868 100644
  			{
  				is_ready = FALSE;
  			}
-@@ -6978,6 +7114,18 @@ void mnPlayersVSSetSceneDataClassicCoop(void)
+@@ -6978,6 +7119,18 @@ void mnPlayersVSSetSceneDataClassicCoop(void)
  			p1_human = i;
  		}
  	}
@@ -11577,7 +11674,7 @@ index f6e526a..7f97868 100644
  
  	// 2. Find the co-op partner (can be Man or Com)
  	for (i = 0; i < ARRAY_COUNT(sMNPlayersVSSlots); i++)
-@@ -6998,11 +7146,12 @@ void mnPlayersVSSetSceneDataClassicCoop(void)
+@@ -6998,11 +7151,12 @@ void mnPlayersVSSetSceneDataClassicCoop(void)
  		}
  	}
  #endif
@@ -11592,7 +11689,7 @@ index f6e526a..7f97868 100644
  	gSCManagerSceneData.spgame_stage = 0;
  
  	{
-@@ -7031,6 +7180,7 @@ void mnPlayersVSSetSceneDataClassicCoop(void)
+@@ -7031,6 +7185,7 @@ void mnPlayersVSSetSceneDataClassicCoop(void)
  
  	gSCManagerBackupData.spgame_difficulty = sMNPlayersVSClassicLevelValue;
  	gSCManagerBackupData.spgame_stock_count = sMNPlayersVSStockValue;
@@ -11600,7 +11697,7 @@ index f6e526a..7f97868 100644
  
  	lbBackupWrite();
  }
-@@ -7281,6 +7431,9 @@ void mnPlayersVSFuncRun(GObj *gobj)
+@@ -7281,6 +7436,9 @@ void mnPlayersVSFuncRun(GObj *gobj)
  	mnPlayersVSStockModeFrameUpdate();
  	mnPlayersVSRemixIndicatorsFrameUpdate();
  	mnPlayersVSRemixPanelMenuFrameUpdate();
@@ -11610,7 +11707,7 @@ index f6e526a..7f97868 100644
  #endif
  
  	// lock game rules UI when competitive ruleset is enabled
-@@ -7351,6 +7504,16 @@ void mnPlayersVSFuncRun(GObj *gobj)
+@@ -7351,6 +7509,16 @@ void mnPlayersVSFuncRun(GObj *gobj)
  	{
  		sMNPlayersVSReturnTic = sMNPlayersVSTotalTimeTics + I_MIN_TO_TICS(5);
  	}
@@ -11627,7 +11724,7 @@ index f6e526a..7f97868 100644
  	if (sMNPlayersVSIsStart != FALSE)
  	{
  		sMNPlayersVSStartProceedWait--;
-@@ -7446,6 +7609,13 @@ void mnPlayersVSFuncRun(GObj *gobj)
+@@ -7446,6 +7614,13 @@ void mnPlayersVSFuncRun(GObj *gobj)
  
  				sMNPlayersVSStartProceedWait = 30;
  				sMNPlayersVSIsStart = TRUE;
@@ -11641,7 +11738,7 @@ index f6e526a..7f97868 100644
  				mnPlayersVSPauseSlotProcesses();
  			}
  #if defined(PORT) && defined(REGION_REMIX)
-@@ -7782,19 +7952,43 @@ void mnPlayersVSInitVars(void)
+@@ -7782,19 +7957,43 @@ void mnPlayersVSInitVars(void)
  	sMNPlayersVSGameRuleGObj = NULL;
  	sMNPlayersVSGameModeGObj = NULL;
  
@@ -11692,7 +11789,7 @@ index f6e526a..7f97868 100644
  	}
  #ifdef PORT
  	{
-@@ -7945,6 +8139,11 @@ void mnPlayersVSFuncStart(void)
+@@ -7945,6 +8144,11 @@ void mnPlayersVSFuncStart(void)
  	{
  		mnRemixTwelveCBCustomLegendMakeLayer();
  	}
@@ -11704,7 +11801,7 @@ index f6e526a..7f97868 100644
  #endif
  	scSubsysFighterSetLightParams(45.0F, 45.0F, 0xFF, 0xFF, 0xFF, 0xFF);
  
-@@ -7964,7 +8163,18 @@ void mnPlayersVSFuncStart(void)
+@@ -7964,7 +8168,18 @@ void mnPlayersVSFuncStart(void)
  
  		if (port_classic_coop_context())
  		{
@@ -11724,6 +11821,30 @@ index f6e526a..7f97868 100644
  		}
  #if defined(PORT) && defined(REGION_REMIX)
  		else if (mnRemixCssModeAnnounce() != FALSE)
+diff --git a/src/mn/mnplayers/mnremixbonusmodes.c b/src/mn/mnplayers/mnremixbonusmodes.c
+index 6faf1ab..cfd145f 100644
+--- a/src/mn/mnplayers/mnremixbonusmodes.c
++++ b/src/mn/mnplayers/mnremixbonusmodes.c
+@@ -25,6 +25,7 @@
+ #include "mn/mnplayers/mnremixcssrules.h"
+ #include "mn/mnplayers/mnremixvariants.h"
+ #include "remix/remix_css_data.h"
++#include "remix/remix_css_roster.h"
+ #include "remix/remix_hud_text.h"
+ #include "remix/remix_roster_data.h"
+ #include "sc/sc1pmode/sc1pbonusremix.h"
+@@ -259,9 +260,9 @@ sb32 mnRemixBonusModesIsBonusBookendFighter(s32 fkind)
+ {
+     s32 index;
+ 
+-    for (index = 0; index < REMIX_CSS_NUM_BONUS_CHARS; index++)
++    for (index = 0; index < remixCssBonusCount(); index++)
+     {
+-        if (kRemixCssBonusIds[index] == fkind)
++        if (remixCssBonusFkind(index) == fkind)
+         {
+             return TRUE;
+         }
 diff --git a/src/mn/mnplayers/mnremixcostumes.c b/src/mn/mnplayers/mnremixcostumes.c
 index a16394c..b3acc4b 100644
 --- a/src/mn/mnplayers/mnremixcostumes.c
@@ -11777,6 +11898,100 @@ index a16394c..b3acc4b 100644
          break;
  
      case MNREMIX_COSTUME_BUTTON_UP:
+diff --git a/src/mn/mnplayers/mnremixcss.c b/src/mn/mnplayers/mnremixcss.c
+index 284a43c..52f4380 100644
+--- a/src/mn/mnplayers/mnremixcss.c
++++ b/src/mn/mnplayers/mnremixcss.c
+@@ -9,6 +9,7 @@
+ #include <ssb_types.h>
+ #include <ft/ftdef.h>
+ #include "remix/remix_css_data.h"
++#include "remix/remix_css_roster.h"
+ #include "mn/mnplayers/mnremixcss.h"
+ #include "mn/mnplayers/mnremixvariants.h"
+ 
+@@ -37,16 +38,18 @@ s32 mnRemixCssSlotAtPoint(s32 pos_x, s32 pos_y)
+     {
+         return -1;
+     }
+-    return ((row / REMIX_CSS_PORTRAIT_HEIGHT) * REMIX_CSS_NUM_COLUMNS) + (col / REMIX_CSS_PORTRAIT_WIDTH);
++    row = ((row / REMIX_CSS_PORTRAIT_HEIGHT) * REMIX_CSS_NUM_COLUMNS) + (col / REMIX_CSS_PORTRAIT_WIDTH);
++
++    return (row < remixCssSlotCount()) ? row : -1;
+ }
+ 
+ s32 mnRemixCssGetFighterKind(s32 slot)
+ {
+-    if ((slot < 0) || (slot >= REMIX_CSS_NUM_SLOTS))
++    if ((slot < 0) || (slot >= remixCssSlotCount()))
+     {
+         return nFTKindNull;
+     }
+-    return kRemixCssSlotIds[slot];
++    return remixCssSlotFkind(slot);
+ }
+ 
+ /** The cell of `fkind`; a D-pad variant maps to the cell of the fighter it varies, any other fkind to slot 0. */
+@@ -54,18 +57,18 @@ s32 mnRemixCssGetPortrait(s32 fkind)
+ {
+     s32 slot, variant_slot;
+ 
+-    for (slot = 0; slot < REMIX_CSS_NUM_SLOTS; slot++)
++    for (slot = 0; slot < remixCssSlotCount(); slot++)
+     {
+-        if (kRemixCssSlotIds[slot] == fkind)
++        if (remixCssSlotFkind(slot) == fkind)
+         {
+             return slot;
+         }
+     }
+-    for (slot = 0; slot < REMIX_CSS_NUM_SLOTS; slot++)
++    for (slot = 0; slot < remixCssSlotCount(); slot++)
+     {
+         for (variant_slot = 1; variant_slot <= MNREMIX_VARIANT_SLOT_COUNT; variant_slot++)
+         {
+-            if (mnRemixVariantLookup(kRemixCssSlotIds[slot], variant_slot) == fkind)
++            if (mnRemixVariantLookup(remixCssSlotFkind(slot), variant_slot) == fkind)
+             {
+                 return slot;
+             }
+diff --git a/src/mn/mnplayers/mnremixcssbonus.c b/src/mn/mnplayers/mnremixcssbonus.c
+index b8a3597..43deb0d 100644
+--- a/src/mn/mnplayers/mnremixcssbonus.c
++++ b/src/mn/mnplayers/mnremixcssbonus.c
+@@ -10,6 +10,7 @@
+ #include <sys/obj.h>
+ #include <sys/objman.h>
+ #include "remix/remix_css_data.h"
++#include "remix/remix_css_roster.h"
+ #include "if/ifremixsprite.h"
+ #include "mn/mnplayers/mnremixcssbonus.h"
+ #include "mn/mnplayers/mnremixcssrules.h"
+@@ -69,9 +70,14 @@ void mnRemixCssBonusReset(void)
+ 
+ void mnRemixCssBonusMakeBookend(void *css_images_file, s32 gobj_link, s32 dl_link)
+ {
+-    GObj *gobj = gcMakeGObjSPAfter(0, NULL, gobj_link, GOBJ_PRIORITY_DEFAULT);
++    GObj *gobj;
+     SObj *sobj;
+ 
++    if (remixCssBonusCount() == 0)
++    {
++        return;
++    }
++    gobj = gcMakeGObjSPAfter(0, NULL, gobj_link, GOBJ_PRIORITY_DEFAULT);
+     gcAddGObjDisplay(gobj, lbCommonDrawSObjAttr, dl_link, GOBJ_PRIORITY_DEFAULT, ~0);
+ 
+     sobj = lbCommonMakeSObjForGObj(gobj, lbRelocGetFileData(Sprite*, css_images_file, REMIX_CSS_BONUS_BOOKEND_OFFSET));
+@@ -102,7 +108,7 @@ s32 mnRemixCssBonusGetFighterKind(s32 token)
+     {
+         return -1;
+     }
+-    return kRemixCssBonusIds[sMNRemixCssBonusIndex[token]];
++    return remixCssBonusFkind(sMNRemixCssBonusIndex[token]);
+ }
+ 
+ sb32 mnRemixCssBonusScroll(s32 token, s32 cursor_player, u16 held_buttons, sb32 is_over_bookend)
 diff --git a/src/mn/mnplayers/mnremixcsshighscores.c b/src/mn/mnplayers/mnremixcsshighscores.c
 index f4ba2d4..3e62fc7 100644
 --- a/src/mn/mnplayers/mnremixcsshighscores.c
@@ -11804,10 +12019,18 @@ index f4ba2d4..3e62fc7 100644
  
      if (is_enabled == FALSE)
 diff --git a/src/mn/mnplayers/mnremixcssindicators.c b/src/mn/mnplayers/mnremixcssindicators.c
-index c485e27..cbaf143 100644
+index c485e27..aba9985 100644
 --- a/src/mn/mnplayers/mnremixcssindicators.c
 +++ b/src/mn/mnplayers/mnremixcssindicators.c
-@@ -61,6 +61,7 @@ void mnRemixCssIndicatorsReset(void)
+@@ -15,6 +15,7 @@
+ #include "mn/mnplayers/mnremixcssrules.h"
+ #include "mn/mnplayers/mnremixvariants.h"
+ #include "remix/remix_css_data.h"
++#include "remix/remix_css_roster.h"
+ #include "remix/remix_hud_text.h"
+ #include "remix/remix_roster_data.h"
+ 
+@@ -61,6 +62,7 @@ void mnRemixCssIndicatorsReset(void)
      sMNRemixCssIndicatorFirstX = MNREMIX_CSS_DPAD_X;
      sMNRemixCssIndicatorStride = MNREMIX_CSS_DPAD_PANEL_STRIDE;
      sMNRemixCssIndicatorIsVS = TRUE;
@@ -11815,7 +12038,33 @@ index c485e27..cbaf143 100644
  
      for (panel = 0; panel < MNREMIX_CSS_INDICATOR_PANELS; panel++)
      {
-@@ -119,6 +120,10 @@ static sb32 mnRemixCssHasDpadVariants(s32 original)
+@@ -86,20 +88,20 @@ static s32 mnRemixCssGetVariantOriginal(s32 fkind)
+     s32 slot;
+     s32 variant_slot;
+ 
+-    for (slot = 0; slot < REMIX_CSS_NUM_SLOTS; slot++)
++    for (slot = 0; slot < remixCssSlotCount(); slot++)
+     {
+-        if (kRemixCssSlotIds[slot] == fkind)
++        if (remixCssSlotFkind(slot) == fkind)
+         {
+             return fkind;
+         }
+     }
+-    for (slot = 0; slot < REMIX_CSS_NUM_SLOTS; slot++)
++    for (slot = 0; slot < remixCssSlotCount(); slot++)
+     {
+         for (variant_slot = 1; variant_slot <= MNREMIX_VARIANT_SLOT_COUNT; variant_slot++)
+         {
+-            if (mnRemixVariantLookup(kRemixCssSlotIds[slot], variant_slot) == fkind)
++            if (mnRemixVariantLookup(remixCssSlotFkind(slot), variant_slot) == fkind)
+             {
+-                return kRemixCssSlotIds[slot];
++                return remixCssSlotFkind(slot);
+             }
+         }
+     }
+@@ -119,6 +121,10 @@ static sb32 mnRemixCssHasDpadVariants(s32 original)
      s32 variants[MNREMIX_CSS_DPAD_DIRECTION_COUNT];
      s32 direction;
  
@@ -11826,7 +12075,7 @@ index c485e27..cbaf143 100644
      for (direction = 0; direction < MNREMIX_CSS_DPAD_DIRECTION_COUNT; direction++)
      {
          variants[direction] = mnRemixCssGetVariantOfDirection(original, direction);
-@@ -212,11 +217,16 @@ static void mnRemixCssMakeVariantIcons(s32 panel, s32 original, void *css_images
+@@ -212,11 +218,16 @@ static void mnRemixCssMakeVariantIcons(s32 panel, s32 original, void *css_images
          s32 offset_x;
          s32 offset_y;
  
@@ -11845,7 +12094,7 @@ index c485e27..cbaf143 100644
          mnRemixCssDpadIconOffset(direction, &offset_x, &offset_y);
          mnRemixCssAddSprite(gobj, mnRemixCssGetIconSprite(css_images_file, icon), mnRemixCssIndicatorPanelX(panel) + offset_x,
                              MNREMIX_CSS_DPAD_Y + offset_y, mnRemixCssVariantIconScale(icon));
-@@ -226,7 +236,7 @@ static void mnRemixCssMakeVariantIcons(s32 panel, s32 original, void *css_images
+@@ -226,7 +237,7 @@ static void mnRemixCssMakeVariantIcons(s32 panel, s32 original, void *css_images
  /** The J or E flag of a selected regional fighter, drawn under the D-pad spot (update_variant_indicators_ _draw_flag). */
  static void mnRemixCssMakeFlag(s32 panel, s32 fkind, void *css_images_file)
  {
@@ -11854,7 +12103,7 @@ index c485e27..cbaf143 100644
  
      gcRemoveSObjAll(sMNRemixCssFlagGObjs[panel]);
      mnRemixCssAddSprite(sMNRemixCssFlagGObjs[panel], mnRemixCssGetIconSprite(css_images_file, flag),
-@@ -240,9 +250,9 @@ static sb32 mnRemixCssIsRegionalFlag(s32 fkind)
+@@ -240,9 +251,9 @@ static sb32 mnRemixCssIsRegionalFlag(s32 fkind)
      return ((flag == MNREMIX_CSS_ICON_FLAG_J) || (flag == MNREMIX_CSS_ICON_FLAG_E)) ? TRUE : FALSE;
  }
  
@@ -11866,7 +12115,7 @@ index c485e27..cbaf143 100644
      s32 offset_x;
      s32 offset_y;
  
-@@ -258,7 +268,7 @@ static void mnRemixCssUpdateMark(s32 panel, s32 token, sb32 is_dpad_shown, sb32
+@@ -258,7 +269,7 @@ static void mnRemixCssUpdateMark(s32 panel, s32 token, sb32 is_dpad_shown, sb32
  static void mnRemixCssUpdateFlag(s32 panel, const MNRemixCssPanelState *state, void *css_images_file)
  {
      sb32 is_flag_shown = ((mnRemixCssIsFighterKind(state->fkind) != FALSE) && (state->is_selected != FALSE) &&
@@ -11875,7 +12124,7 @@ index c485e27..cbaf143 100644
  
      if (is_flag_shown == FALSE)
      {
-@@ -292,7 +302,7 @@ static void mnRemixCssUpdatePanel(s32 panel, const MNRemixCssPanelState *state,
+@@ -292,7 +303,7 @@ static void mnRemixCssUpdatePanel(s32 panel, const MNRemixCssPanelState *state,
      sMNRemixCssIconGObjs[panel]->flags = (is_dpad_shown != FALSE) ? GOBJ_FLAG_NONE : GOBJ_FLAG_HIDDEN;
  
      mnRemixCssUpdateFlag(panel, state, css_images_file);
@@ -11884,7 +12133,7 @@ index c485e27..cbaf143 100644
  }
  
  void mnRemixCssIndicatorsUpdate(void *css_images_file, const MNRemixCssPanelState *panels, s32 panel_count)
-@@ -303,8 +313,14 @@ void mnRemixCssIndicatorsUpdate(void *css_images_file, const MNRemixCssPanelStat
+@@ -303,8 +314,14 @@ void mnRemixCssIndicatorsUpdate(void *css_images_file, const MNRemixCssPanelStat
      {
          return;
      }
@@ -11899,21 +12148,59 @@ index c485e27..cbaf143 100644
          mnRemixCssUpdatePanel(panel, &panels[panel], css_images_file);
      }
  }
+diff --git a/src/mn/mnplayers/mnremixcssrules.c b/src/mn/mnplayers/mnremixcssrules.c
+index 0c993bc..d6d9601 100644
+--- a/src/mn/mnplayers/mnremixcssrules.c
++++ b/src/mn/mnplayers/mnremixcssrules.c
+@@ -119,7 +119,7 @@ int mnRemixCssRandomTeamShade(int port, const int *fkinds, const int *teams)
+ 
+ int mnRemixCssBonusBookendContains(int pos_x, int pos_y)
+ {
+-    if ((pos_x < MNREMIX_CSS_BOOKEND_X) || (pos_x >= (MNREMIX_CSS_BOOKEND_X + MNREMIX_CSS_BOOKEND_WIDTH)))
++    if ((MNREMIX_CSS_BONUS_COUNT == 0) || (pos_x < MNREMIX_CSS_BOOKEND_X) || (pos_x >= (MNREMIX_CSS_BOOKEND_X + MNREMIX_CSS_BOOKEND_WIDTH)))
+     {
+         return 0;
+     }
 diff --git a/src/mn/mnplayers/mnremixcssrules.h b/src/mn/mnplayers/mnremixcssrules.h
-index 0e57ea4..2b3c111 100644
+index 0e57ea4..167b7fc 100644
 --- a/src/mn/mnplayers/mnremixcssrules.h
 +++ b/src/mn/mnplayers/mnremixcssrules.h
-@@ -9,7 +9,9 @@
+@@ -9,7 +9,10 @@
   * panels (variant icons, flags and the direction mark).
   */
  
 -#define MNREMIX_CSS_BONUS_COUNT 10
 +#include "remix/remix_css_data.h"
++#include "remix/remix_css_roster.h"
 +
-+#define MNREMIX_CSS_BONUS_COUNT REMIX_CSS_NUM_BONUS_CHARS
++#define MNREMIX_CSS_BONUS_COUNT remixCssBonusCount()
  #define MNREMIX_CSS_BONUS_REPEAT_DELAY 30
  #define MNREMIX_CSS_BONUS_REPEAT_STEP 8
  #define MNREMIX_CSS_BONUS_REPEAT_IDLE (-1)
+diff --git a/src/mn/mnplayers/mnremixcsstoken.c b/src/mn/mnplayers/mnremixcsstoken.c
+index ee33f6b..62f5561 100644
+--- a/src/mn/mnplayers/mnremixcsstoken.c
++++ b/src/mn/mnplayers/mnremixcsstoken.c
+@@ -10,6 +10,7 @@
+ #include <lb/library.h>
+ #include <sys/obj.h>
+ #include "remix/remix_css_data.h"
++#include "remix/remix_css_roster.h"
+ #include "remix/remix_roster_data.h"
+ #include "mn/mnplayers/mnremixcss.h"
+ #include "mn/mnplayers/mnremixcssbonus.h"
+@@ -40,9 +41,9 @@ s32 mnRemixCssTokenGetSlot(s32 fkind)
+     {
+         return MNREMIX_CSS_TOKEN_RANDOM_SLOT;
+     }
+-    for (index = 0; index < REMIX_CSS_NUM_BONUS_CHARS; index++)
++    for (index = 0; index < remixCssBonusCount(); index++)
+     {
+-        if (kRemixCssBonusIds[index] == fkind)
++        if (remixCssBonusFkind(index) == fkind)
+         {
+             return MNREMIX_CSS_TOKEN_BONUS_SLOT;
+         }
 diff --git a/src/mn/mnplayers/mnremixenemylabel.c b/src/mn/mnplayers/mnremixenemylabel.c
 index 8ac9c4b..c92430d 100644
 --- a/src/mn/mnplayers/mnremixenemylabel.c
@@ -11993,10 +12280,10 @@ index 45e2058..e121595 100644
  extern void mnRemixEnemyLabelUpdate(void);
  
 diff --git a/src/mn/mnplayers/mnremixvariants.c b/src/mn/mnplayers/mnremixvariants.c
-index 72bf1c7..b7bfd6e 100644
+index 72bf1c7..c95e1db 100644
 --- a/src/mn/mnplayers/mnremixvariants.c
 +++ b/src/mn/mnplayers/mnremixvariants.c
-@@ -15,14 +15,17 @@
+@@ -15,14 +15,18 @@
  #include "gm/gmremixtoggle.h"
  #include "remix/remix_player_panel.h"
  #include "remix/remix_ram_image.h"
@@ -12005,6 +12292,7 @@ index 72bf1c7..b7bfd6e 100644
  #include "mn/mnplayers/mnremixcssrules.h"
  #include "mn/mnplayers/mnremixvariants.h"
  #include "remix/remix_css_data.h"
++#include "remix/remix_css_roster.h"
 +#include "remix/remix_added_fighters.h"
  
  #define MNREMIX_VARIANT_PLAYERS_MAX 4
@@ -12014,7 +12302,7 @@ index 72bf1c7..b7bfd6e 100644
  #define MNREMIX_VARIANT_MASTER_HAND_TAG 20
  #define MNREMIX_RANDOM_ALL_VARIANTS 2
  #define MNREMIX_RANDOM_VANILLA 3
-@@ -32,6 +35,8 @@
+@@ -32,6 +36,8 @@
  extern s32 dSYAudioCurrentTic;
  
  static u8 sMNRemixVariantOffsets[MNREMIX_VARIANT_PLAYERS_MAX];
@@ -12023,7 +12311,7 @@ index 72bf1c7..b7bfd6e 100644
  
  static sb32 mnRemixVariantReadByte(u32 ram_addr, u8 *value)
  {
-@@ -78,6 +83,16 @@ void mnRemixVariantHandleInput(s32 held_player, u16 button_tap)
+@@ -78,6 +84,16 @@ void mnRemixVariantHandleInput(s32 held_player, u16 button_tap)
      }
      slot = mnRemixVariantGetTapSlot(button_tap);
  
@@ -12040,7 +12328,7 @@ index 72bf1c7..b7bfd6e 100644
      if (slot == MNREMIX_VARIANT_NONE)
      {
          return;
-@@ -114,7 +129,7 @@ s32 mnRemixVariantLookup(s32 fkind, s32 slot)
+@@ -114,7 +130,7 @@ s32 mnRemixVariantLookup(s32 fkind, s32 slot)
  {
      u8 variant;
  
@@ -12049,12 +12337,12 @@ index 72bf1c7..b7bfd6e 100644
      {
          return fkind;
      }
-@@ -122,13 +137,32 @@ s32 mnRemixVariantLookup(s32 fkind, s32 slot)
+@@ -122,13 +138,32 @@ s32 mnRemixVariantLookup(s32 fkind, s32 slot)
      {
          return fkind;
      }
 -    if (mnRemixCssVariantIsPickable(variant, nFTKindNull, nFTKindBoss, (remix_panel_tag_name(MNREMIX_VARIANT_MASTER_HAND_TAG)[0] != '\0') ? 1 : 0) == 0)
-+    if (((variant != fkind) && (remixAddedFighter(variant) != NULL)) || mnRemixCssVariantIsPickable(variant, nFTKindNull, nFTKindBoss, (remix_panel_tag_name(MNREMIX_VARIANT_MASTER_HAND_TAG)[0] != '\0') ? 1 : 0) == 0)
++    if (((variant != fkind) && ((remixAddedFighter(variant) != NULL) || (remixFighterIsRemoved(variant) != 0))) || mnRemixCssVariantIsPickable(variant, nFTKindNull, nFTKindBoss, (remix_panel_tag_name(MNREMIX_VARIANT_MASTER_HAND_TAG)[0] != '\0') ? 1 : 0) == 0)
      {
          return fkind;
      }
@@ -12083,6 +12371,27 @@ index 72bf1c7..b7bfd6e 100644
  /** The fighter the token picks: the variant of `fkind` for the held slot, or `fkind` when it has none. */
  s32 mnRemixVariantGetFighterKind(s32 held_player, s32 fkind)
  {
+@@ -148,7 +183,7 @@ s32 mnRemixRandomResolveFighterKind(s32 fkind)
+         return mnRemixVariantLookup(fkind, mnRemixRandomIntSafe(MNREMIX_VARIANT_SLOTS + 1));
+ 
+     case MNREMIX_RANDOM_VANILLA:
+-        return (fkind <= nFTKindNess) ? fkind : nFTKindNull;
++        return ((fkind <= nFTKindNess) || (remixCssHasOriginal() == 0)) ? fkind : nFTKindNull;
+ 
+     default:
+         return fkind;
+@@ -163,8 +198,9 @@ s32 mnRemixRandomResolveFighterKind(s32 fkind)
+ s32 mnRemixRandomPickFighterKind(void)
+ {
+     /* CharacterSelect.asm:1167 draws with Global.get_random_int_safe_ (game RNG), not the clock: Tag Team rolls 20 slots in one frame. */
+-    s32 index = mnRemixRandomIntSafe(mnRemixCssRandomPoolSize(gmRemixToggle(variant_random), REMIX_CSS_NUM_SLOTS));
+-    s32 base = (mnRemixCssRandomPoolIsBonus(index, REMIX_CSS_NUM_SLOTS) != 0) ? kRemixCssBonusIds[index - REMIX_CSS_NUM_SLOTS] : kRemixCssSlotIds[index];
++    s32 slot_count = remixCssSlotCount();
++    s32 index = mnRemixRandomIntSafe(mnRemixCssRandomPoolSize((slot_count == 0) ? 1 : gmRemixToggle(variant_random), slot_count));
++    s32 base = (mnRemixCssRandomPoolIsBonus(index, slot_count) != 0) ? remixCssBonusFkind(index - slot_count) : remixCssSlotFkind(index);
+ 
+     return mnRemixRandomResolveFighterKind(base);
+ }
 diff --git a/src/mn/mnplayers/mnremixvariants.h b/src/mn/mnplayers/mnremixvariants.h
 index 3a09ad4..92c0aac 100644
 --- a/src/mn/mnplayers/mnremixvariants.h
@@ -13026,18 +13335,77 @@ index 2251911..b19f41c 100644
          if (gSCManagerSceneData.is_reset != FALSE)
          {
 diff --git a/src/sc/sc1pmode/sc1premix1p.c b/src/sc/sc1pmode/sc1premix1p.c
-index 8e35ff0..d44c539 100644
+index 8e35ff0..f89d2f4 100644
 --- a/src/sc/sc1pmode/sc1premix1p.c
 +++ b/src/sc/sc1pmode/sc1premix1p.c
-@@ -12,6 +12,7 @@
+@@ -12,6 +12,8 @@
  #include "gr/grremix/grremixids.h"
  #include "remix/remix_player_panel.h"
  #include "remix/remix_roster_data.h"
++#include "remix/remix_css_roster.h"
 +#include "remix/remix_added_fighters.h"
  #include "sc/sc1pmode/sc1premix1p.h"
  #include "sc/sc1pmode/sc1premix1prules.h"
  #include "sc/sc1pmode/sc1premixbonusexit.h"
-@@ -383,7 +384,10 @@ void sc1PRemix1PLoadKirbyPowerFiles(void)
+@@ -129,8 +131,19 @@ static void sc1PRemix1PPickDuo(int *is_fighter_used, int *is_stage_used)
+     SC1PRemix1PSlotCard *card = &sSC1PRemix1PCards[SC1PREMIX_1P_DUO_SLOT];
+     s32 stage;
+     s32 partner_index;
++    s32 first = sc1PRemix1PRandom(SC1PREMIX_1P_DUO_COUNT);
++    s32 step;
+ 
+-    sc1PRemix1PDataReadDuo(sc1PRemix1PRandom(SC1PREMIX_1P_DUO_COUNT), &duo);
++    /* the next pair with nobody who was left out of this build; if there is none, the first one */
++    for (step = 0; step <= SC1PREMIX_1P_DUO_COUNT; step++)
++    {
++        sc1PRemix1PDataReadDuo((first + step) % SC1PREMIX_1P_DUO_COUNT, &duo);
++
++        if ((remixFighterIsRemoved(duo.main_fkind) == 0) && (remixFighterIsRemoved(duo.partner_fkind) == 0))
++        {
++            break;
++        }
++    }
+ 
+     if ((duo.main_pool_index >= 0) && (duo.main_pool_index < SC1PREMIX_1P_POOL_COUNT))
+     {
+@@ -237,15 +250,35 @@ static void sc1PRemix1PPickBossSlot(void)
+ 
+ static void sc1PRemix1PBuildPath(void)
+ {
+-    int is_fighter_used[SC1PREMIX_1P_POOL_COUNT] = { 0 };
++    int is_removed[SC1PREMIX_1P_POOL_COUNT];
++    int is_fighter_used[SC1PREMIX_1P_POOL_COUNT];
+     int is_stage_used[SC1PREMIX_1P_STAGE_ID_COUNT] = { 0 };
++    SC1PRemix1PFighter fighter;
+     s32 pick;
++    s32 i;
+ 
++    for (i = 0; i < SC1PREMIX_1P_POOL_COUNT; i++)
++    {
++        sc1PRemix1PDataReadFighter(i, &fighter);
++        is_removed[i] = remixFighterIsRemoved(fighter.fkind);
++    }
++    sc1PRemix1PRefillPool(is_fighter_used, is_removed, SC1PREMIX_1P_POOL_COUNT);
+     sc1PRemix1PPickKirbys();
+     sc1PRemix1PPickDuo(is_fighter_used, is_stage_used);
+ 
+     for (pick = 0; pick < SC1PREMIX_1P_RANDOM_SLOTS; pick++)
+     {
++        if (sc1PRemix1PFillSlot(sc1PRemix1PDataRandomSlot(pick), is_fighter_used, is_stage_used) != FALSE)
++        {
++            continue;
++        }
++        /* Few fighters in this build: somebody comes a second time, on any of the stages. */
++        sc1PRemix1PRefillPool(is_fighter_used, is_removed, SC1PREMIX_1P_POOL_COUNT);
++
++        for (i = 0; i < SC1PREMIX_1P_STAGE_ID_COUNT; i++)
++        {
++            is_stage_used[i] = 0;
++        }
+         if (sc1PRemix1PFillSlot(sc1PRemix1PDataRandomSlot(pick), is_fighter_used, is_stage_used) == FALSE)
+         {
+             port_log("remix1p: no fighter left for random slot %d\n", (int)pick);
+@@ -383,7 +416,10 @@ void sc1PRemix1PLoadKirbyPowerFiles(void)
  
  s32 sc1PRemix1PPolygonKind(void)
  {
@@ -13062,11 +13430,103 @@ index 85ea95a..7fc7102 100644
  
  /** Random Remix polygon, repeats allowed (polygon_selection_match). */
  extern s32 sc1PRemix1PPolygonKind(void);
+diff --git a/src/sc/sc1pmode/sc1premix1prules.c b/src/sc/sc1pmode/sc1premix1prules.c
+index 2474a1b..8fe22b1 100644
+--- a/src/sc/sc1pmode/sc1premix1prules.c
++++ b/src/sc/sc1pmode/sc1premix1prules.c
+@@ -41,6 +41,31 @@ int sc1PRemix1PPickFighter(SC1PRemix1PRandom rand, int *is_used, int count)
+     return SC1PREMIX_1P_NO_PICK;
+ }
+ 
++int sc1PRemix1PPoolIsEmpty(const int *is_used, int count)
++{
++    int i;
++
++    for (i = 0; i < count; i++)
++    {
++        if (is_used[i] == 0)
++        {
++            return 0;
++        }
++    }
++    return 1;
++}
++
++void sc1PRemix1PRefillPool(int *is_used, const int *is_removed, int count)
++{
++    int is_nobody_left = sc1PRemix1PPoolIsEmpty(is_removed, count);
++    int i;
++
++    for (i = 0; i < count; i++)
++    {
++        is_used[i] = (is_nobody_left != 0) ? 0 : is_removed[i];
++    }
++}
++
+ static int sc1PRemix1PStageIsFree(int stage, const int *is_stage_used, int stage_count)
+ {
+     return ((stage >= 0) && (stage < stage_count) && (is_stage_used[stage] == 0)) ? 1 : 0;
+@@ -113,13 +138,19 @@ static int sc1PRemixAllstarPickSlot(SC1PRemix1PRandom rand, const int stage_opti
+ }
+ 
+ void sc1PRemixAllstarPickOrder(SC1PRemix1PRandom rand, const int stage_options[SC1PREMIX_ALLSTAR_FIGHTER_COUNT][SC1PREMIX_1P_STAGE_OPTIONS],
+-                               int stage_count, int *is_stage_used, int *order, int *stages)
++                               int stage_count, int *is_stage_used, const int *is_removed, int *order, int *stages)
+ {
+-    int is_fighter_used[SC1PREMIX_ALLSTAR_FIGHTER_COUNT] = { 0 };
++    int is_fighter_used[SC1PREMIX_ALLSTAR_FIGHTER_COUNT];
+     int slot;
+ 
++    sc1PRemix1PRefillPool(is_fighter_used, is_removed, SC1PREMIX_ALLSTAR_FIGHTER_COUNT);
++
+     for (slot = 0; slot < SC1PREMIX_ALLSTAR_FIGHTER_COUNT; slot++)
+     {
++        if (sc1PRemix1PPoolIsEmpty(is_fighter_used, SC1PREMIX_ALLSTAR_FIGHTER_COUNT) != 0)
++        {
++            sc1PRemix1PRefillPool(is_fighter_used, is_removed, SC1PREMIX_ALLSTAR_FIGHTER_COUNT);
++        }
+         order[slot] = sc1PRemixAllstarPickSlot(rand, stage_options, stage_count, is_stage_used, is_fighter_used, &stages[slot]);
+     }
+ }
+diff --git a/src/sc/sc1pmode/sc1premix1prules.h b/src/sc/sc1pmode/sc1premix1prules.h
+index 65c8b42..e33fc9e 100644
+--- a/src/sc/sc1pmode/sc1premix1prules.h
++++ b/src/sc/sc1pmode/sc1premix1prules.h
+@@ -29,6 +29,12 @@ typedef int (*SC1PRemix1PRandom)(int range);
+  */
+ extern int sc1PRemix1PPickFighter(SC1PRemix1PRandom rand, int *is_used, int count);
+ 
++/** Whether every fighter of a pool is used. */
++extern int sc1PRemix1PPoolIsEmpty(const int *is_used, int count);
++
++/** Everybody can be picked again, but for the fighters left out of this build (unless that is the whole pool). */
++extern void sc1PRemix1PRefillPool(int *is_used, const int *is_removed, int count);
++
+ /**
+  * Picks one of the three stage options of a fighter that the path has not used yet and marks it as used. The vanilla loop retries
+  * until an option is free and never ends when all three are used; here that case returns -1 so the caller picks another fighter.
+@@ -95,7 +101,7 @@ extern int sc1PRemix1PKirbyPowerHasFiles(int power);
+  * @param stages Receives the stage id of each slot.
+  */
+ extern void sc1PRemixAllstarPickOrder(SC1PRemix1PRandom rand, const int stage_options[SC1PREMIX_ALLSTAR_FIGHTER_COUNT][SC1PREMIX_1P_STAGE_OPTIONS],
+-                                      int stage_count, int *is_stage_used, int *order, int *stages);
++                                      int stage_count, int *is_stage_used, const int *is_removed, int *order, int *stages);
+ 
+ #endif
+ 
 diff --git a/src/sc/sc1pmode/sc1premixallstar.c b/src/sc/sc1pmode/sc1premixallstar.c
-index 78d9612..e0fe537 100644
+index 78d9612..272ef05 100644
 --- a/src/sc/sc1pmode/sc1premixallstar.c
 +++ b/src/sc/sc1pmode/sc1premixallstar.c
-@@ -48,6 +48,8 @@ static const f32 dSC1PRemixAllstarHeartX[SC1PREMIX_ALLSTAR_HEARTS] = { -1200.0F,
+@@ -10,6 +10,7 @@
+ #include <it/itmanager.h>
+ #include <mp/mpdef.h>
+ #include "remix/remix_roster_data.h"
++#include "remix/remix_css_roster.h"
+ #include <sys/utils.h>
+ #include <sc/scene.h>
+ #include "sc/sc1pmode/sc1premixallstar.h"
+@@ -48,6 +49,8 @@ static const f32 dSC1PRemixAllstarHeartX[SC1PREMIX_ALLSTAR_HEARTS] = { -1200.0F,
  static SC1PGameStage sSC1PRemixAllstarStages[SC1PREMIX_1P_STAGE_COUNT];
  static SC1PGameComputer sSC1PRemixAllstarComputers[SC1PREMIX_1P_STAGE_COUNT];
  
@@ -13075,7 +13535,32 @@ index 78d9612..e0fe537 100644
  static int sc1PRemixAllstarRandom(int range)
  {
      return (int)syUtilsRandIntRange(range);
-@@ -207,6 +209,8 @@ void sc1PRemixAllstarUpdate(void)
+@@ -62,6 +65,7 @@ void sc1PRemixAllstarRandomize(void)
+ {
+     int stage_options[SC1PREMIX_ALLSTAR_FIGHTER_COUNT][SC1PREMIX_1P_STAGE_OPTIONS];
+     int is_stage_used[SC1PREMIX_ALLSTAR_STAGE_ID_COUNT] = { 0 };
++    int is_removed[SC1PREMIX_ALLSTAR_FIGHTER_COUNT];
+     int order[SC1PREMIX_ALLSTAR_FIGHTER_COUNT];
+     int stages[SC1PREMIX_ALLSTAR_FIGHTER_COUNT];
+     SC1PRemix1PFighter fighter;
+@@ -86,6 +90,7 @@ void sc1PRemixAllstarRandomize(void)
+     {
+         sc1PRemix1PDataReadFighter(i, &fighter);
+ 
++        is_removed[i] = remixFighterIsRemoved(fighter.fkind);
+         stage_options[i][0] = fighter.stages[0];
+         stage_options[i][1] = fighter.stages[1];
+         stage_options[i][2] = fighter.stages[2];
+@@ -98,7 +103,7 @@ void sc1PRemixAllstarRandomize(void)
+     /* rest_area_and_hrc_spawning: the Rest Area line holds a CPU that never spawns. */
+     sSC1PRemixAllstarStages[SC1PREMIX_ALLSTAR_STAGE_REST].opponent_count = 0;
+ 
+-    sc1PRemixAllstarPickOrder(sc1PRemixAllstarRandom, stage_options, SC1PREMIX_ALLSTAR_STAGE_ID_COUNT, is_stage_used, order, stages);
++    sc1PRemixAllstarPickOrder(sc1PRemixAllstarRandom, stage_options, SC1PREMIX_ALLSTAR_STAGE_ID_COUNT, is_stage_used, is_removed, order, stages);
+ 
+     for (slot = 0; slot < SC1PREMIX_ALLSTAR_FIGHTER_COUNT; slot++)
+     {
+@@ -207,6 +212,8 @@ void sc1PRemixAllstarUpdate(void)
      {
          return;
      }
@@ -13084,7 +13569,7 @@ index 78d9612..e0fe537 100644
      player_gobj = gSCManagerBattleState->players[gSCManagerSceneData.player].fighter_gobj;
  
      if (player_gobj == NULL)
-@@ -274,6 +278,47 @@ void sc1PRemixAllstarOnContinue(void)
+@@ -274,6 +281,47 @@ void sc1PRemixAllstarOnContinue(void)
      sSC1PRemixAllstarIsLimbo = FALSE;
  }
  
@@ -13688,18 +14173,51 @@ index f0faadb..b97e6b3 100644
  }
  
 diff --git a/src/sc/sccommon/scremixvsdemo.c b/src/sc/sccommon/scremixvsdemo.c
-index bd18620..7546df9 100644
+index bd18620..32924e8 100644
 --- a/src/sc/sccommon/scremixvsdemo.c
 +++ b/src/sc/sccommon/scremixvsdemo.c
-@@ -5,6 +5,7 @@
+@@ -5,8 +5,10 @@
  #include <sc/sctypes.h>
  #include <sc/scmanager.h>
  #include <sys/utils.h>
 +#include "remix/remix_added_fighters.h"
  #include "remix/remix_ram_image.h"
  #include "remix/remix_roster_data.h"
++#include "remix/remix_css_roster.h"
  #include "remix/remix_symbols.h"
-@@ -137,7 +138,7 @@ s32 scRemixVsDemoPickStage(s32 fallback_stage_id)
+ 
+ #define SC_REMIX_VS_DEMO_NO_FKIND -1
+@@ -19,6 +21,18 @@
+ /* VsDemo.asm: "fix the offsets (original table adds 0x10)". */
+ #define SC_REMIX_VS_DEMO_NAME_TABLE_FIX 0x10
+ 
++/** A demo takes four different fighters; with fewer left in this build, everybody may appear. */
++static bool scRemixVsDemoHasEnoughFighters(void)
++{
++    s32 fkind, count = 0;
++
++    for (fkind = 0; fkind < ARRAY_COUNT(kRemixRoster); fkind++)
++    {
++        count += ((kRemixRoster[fkind].variant_type == REMIX_VARIANT_NA) && (remixFighterIsRemoved(fkind) == 0));
++    }
++    return count >= 4;
++}
++
+ /**
+  * Tells whether a Remix fighter may be an auto-demo fighter: NA variant only, and not one of the excluded kinds.
+  *
+@@ -33,6 +47,10 @@ static bool scRemixVsDemoIsEligibleFighter(s32 fkind, s32 excluded_a, s32 exclud
+     {
+         return false;
+     }
++    if ((remixFighterIsRemoved(fkind) != 0) && scRemixVsDemoHasEnoughFighters())
++    {
++        return false;
++    }
+     return kRemixRoster[fkind].variant_type == REMIX_VARIANT_NA;
+ }
+ 
+@@ -137,7 +155,7 @@ s32 scRemixVsDemoPickStage(s32 fallback_stage_id)
   * @param fkind Remix fighter kind, an index into the name table.
   * @return Texture offset, or SC_REMIX_VS_DEMO_NO_FKIND when fkind is out of range or the Remix RAM image is not loaded.
   */
@@ -13708,7 +14226,7 @@ index bd18620..7546df9 100644
  {
      uint32_t texture_offset;
  
-@@ -145,6 +146,10 @@ s32 scRemixVsDemoGetNameTextureOffset(s32 fkind)
+@@ -145,6 +163,10 @@ s32 scRemixVsDemoGetNameTextureOffset(s32 fkind)
      {
          return SC_REMIX_VS_DEMO_NO_FKIND;
      }

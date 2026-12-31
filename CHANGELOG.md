@@ -1,5 +1,10 @@
 # Changelog
 
+## Build page (2026-12-31)
+
+- Choose your fighters: untick the ones you do not want on the build page, or give `scripts/build-in-container.sh` the option `--without tifa,gex`. See docs/BUILD-REMIX.md.
+- Building again in a folder with an earlier version of the sources works.
+
 ## 1.0.2 (2026-12-31)
 
 **Shantae**

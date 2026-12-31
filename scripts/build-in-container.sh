@@ -1,13 +1,19 @@
 #!/bin/bash
 # Builds the CIA with nothing installed but Git and Podman or Docker.
-#   scripts/build-in-container.sh ROM ROM_PATCH [new|old|both|empty] [output folder]
+#   scripts/build-in-container.sh [--without tifa,gex] ROM ROM_PATCH [new|old|both|empty] [output folder]
 # ROM: your own Smash Remix 2.0.1 .z64. ROM_PATCH: rom.patch, the data that is not in the ROM, or the word download.
 # new and old: for New and Old 3DS. empty: a CIA without data, which reads both files from /3ds/remix on the SD card.
+# --without: fighters to leave out, in lower case with commas. The names are in docs/BUILD-REMIX.md.
 # The CIA is for yourself: the licence of its graphics backend does not allow sharing it.
 set -euo pipefail
 R="$(cd "$(dirname "$0")/.." && pwd)"
 stop() { echo "$*" >&2; exit 1; }
-[ $# -ge 2 ] || { sed -n '2,7p' "$0"; exit 1; }
+WITHOUT=""
+if [ "${1:-}" = --without ]; then
+    [ $# -ge 2 ] || stop "Which fighters? For example: --without tifa,gex"
+    WITHOUT="$2"; shift 2
+fi
+[ $# -ge 2 ] || { sed -n '2,8p' "$0"; exit 1; }
 [ -f "$1" ] || stop "No ROM at $1"
 [ "$2" = download ] || [ -f "$2" ] || stop "No rom.patch at $2"
 ROM="$(realpath "$1")"; WHAT="${3:-new}"
@@ -29,6 +35,6 @@ WHO=(); case "$ENGINE" in *docker*) WHO=(--user "$(id -u):$(id -g)");; esac
 
 echo "Tools (about 2 GB, only the first time)"
 $ENGINE build -t smash-remix-3ds-tools -f "$R/scripts/Containerfile" "$R/scripts"
-$ENGINE run --rm --security-opt label=disable "${WHO[@]}" -e HOME=/tmp -e WHAT="$WHAT" \
+$ENGINE run --rm --security-opt label=disable "${WHO[@]}" -e HOME=/tmp -e WHAT="$WHAT" -e WITHOUT="$WITHOUT" \
     -v "$OUT:/work" -v "$R:/source:ro" -v "$ROM:/rom.z64:ro" -v "$PATCH:/rom.patch:ro" smash-remix-3ds-tools bash /source/scripts/build-inside.sh
 echo "Done: $OUT"; ls -l "$OUT"/*.cia

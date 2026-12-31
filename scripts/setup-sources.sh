@@ -16,6 +16,7 @@ fetch() { # folder, address, commit
 }
 apply() { # folder, patch
     if git -C "$1" apply --reverse --check "$R/patches/$2" 2>/dev/null; then echo "$2: already applied"; return; fi
+    if [ "${RESET_SOURCES:-}" = 1 ]; then git -C "$1" checkout -q -- . && git -C "$1" clean -fdq; fi     # throws away what an earlier version patched
     git -C "$1" apply --whitespace=nowarn "$R/patches/$2"
     echo "$2: applied"
 }
