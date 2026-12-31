@@ -12,7 +12,7 @@ cd smash-remix-3ds
 scripts/setup-sources.sh
 ```
 
-This puts BattleShip Remix, its decompilation and libultraship next to the repository, at fixed commits, and applies `patches/`. The game code of the added fighters and the stage is in those patches.
+This puts BattleShip Remix, its decompilation and libultraship next to the repository, at fixed commits, and applies `patches/`. The game code of the added fighters and stages is in those patches.
 
 ## 2. Configuration
 

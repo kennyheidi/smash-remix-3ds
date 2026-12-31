@@ -345,6 +345,7 @@ void BuildPages() {
         section("Pichu", { "Fan-made Smash Remix character pack" });
         section("Tifa and Cloud", { "Final Fantasy VII, voices, models: Square Enix" });
         section("Gex and Channel Surfing", { "Gex 3: Crystal Dynamics" });
+        section("IKEA stage", { "Photo: Kgbo, Wikimedia Commons, CC BY-SA 4.0", "IKEA: Inter IKEA Systems. Not involved here" });
         section("Gilbert", { "Idea, voice and skins: Gilbert himself", "Minecraft-style figure: Mojang" });
         section("Direction and testing", { "The maker of this version and the testers" });
         sPages.push_back(std::move(page));

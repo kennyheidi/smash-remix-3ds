@@ -253,7 +253,7 @@ index e8d6b20..313594e 100644
          fp->status_vars.common.attack4.gfx_id = 0;
  
 diff --git a/src/ft/ftcommon/ftcommoncapturepulled.c b/src/ft/ftcommon/ftcommoncapturepulled.c
-index 6e4de7f..afb0f48 100644
+index 6e4de7f..fabe002 100644
 --- a/src/ft/ftcommon/ftcommoncapturepulled.c
 +++ b/src/ft/ftcommon/ftcommoncapturepulled.c
 @@ -11,6 +11,10 @@
@@ -277,6 +277,47 @@ index 6e4de7f..afb0f48 100644
  #else
      FTParts *ftparts;
      DObj *joint = DObjGetStruct(fighter_gobj)->child;
+@@ -89,6 +96,18 @@ void ftCommonCapturePulledProcMap(GObj *fighter_gobj)
+     Vec3f capture_pos;
+     f32 dist_y;
+ 
++#ifdef PORT
++    /* A grab in the air with no floor below, or one that has gone away. The original only grabs on the ground, and the
++     * floor functions stop the console here. */
++    if (mpCollisionCheckExistLineID(capture_fp->coll_data.floor_line_id) == FALSE)
++    {
++        mpCommonSetFighterProjectFloor(fighter_gobj);
++
++        this_fp->ga = nMPKineticsAir;
++        this_fp->jumps_used = 1;
++        return;
++    }
++#endif
+     if (mpCollisionGetFCCommonFloor(capture_fp->coll_data.floor_line_id, this_pos, &dist_y, &this_fp->coll_data.floor_flags, &this_fp->coll_data.floor_angle) != FALSE)
+     {
+         this_fp->coll_data.floor_line_id = capture_fp->coll_data.floor_line_id;
+diff --git a/src/ft/ftcommon/ftcommoncapturewait.c b/src/ft/ftcommon/ftcommoncapturewait.c
+index 9b6f018..9237757 100644
+--- a/src/ft/ftcommon/ftcommoncapturewait.c
++++ b/src/ft/ftcommon/ftcommoncapturewait.c
+@@ -19,6 +19,17 @@ void ftCommonCaptureWaitProcMap(GObj *fighter_gobj)
+     Vec3f capture_pos;
+     f32 dist_y;
+ 
++#ifdef PORT
++    /* Held in the air with no floor below: see ftCommonCapturePulledProcMap. */
++    if (mpCollisionCheckExistLineID(capture_fp->coll_data.floor_line_id) == FALSE)
++    {
++        mpCommonSetFighterProjectFloor(fighter_gobj);
++
++        this_fp->ga = nMPKineticsAir;
++        this_fp->jumps_used = 1;
++        return;
++    }
++#endif
+     if (mpCollisionGetFCCommonFloor(capture_fp->coll_data.floor_line_id, this_pos, &dist_y, &this_fp->coll_data.floor_flags, &this_fp->coll_data.floor_angle) != FALSE)
+     {
+         this_fp->coll_data.floor_line_id = capture_fp->coll_data.floor_line_id;
 diff --git a/src/ft/ftcommon/ftcommoncatch2.c b/src/ft/ftcommon/ftcommoncatch2.c
 index c73600c..f612f95 100644
 --- a/src/ft/ftcommon/ftcommoncatch2.c
@@ -431,6 +472,22 @@ index 5ac679c..82200b4 100644
 -    ftMainSetStatus(fighter_gobj, fp->status_id + (nFTCommonStatusLandingAirEnd - nFTCommonStatusLandingAirStart), 0.0F, 1.0F, FTSTATUS_PRESERVE_NONE);
 +    ftMainSetStatus(fighter_gobj, fp->status_id + (nFTCommonStatusLandingAirEnd - nFTCommonStatusLandingAirStart), 0.0F, ftRemixRobertAirLandingSpeed(fp), FTSTATUS_PRESERVE_NONE);
  }
+diff --git a/src/ft/ftcommon/ftcommonthrown1.c b/src/ft/ftcommon/ftcommonthrown1.c
+index 66130ae..bce8a84 100644
+--- a/src/ft/ftcommon/ftcommonthrown1.c
++++ b/src/ft/ftcommon/ftcommonthrown1.c
+@@ -58,7 +58,11 @@ void ftCommonThrownProcMap(GObj *fighter_gobj)
+     Vec3f unused;
+     f32 dist_y;
+ 
++#ifdef PORT
++    if (mpCollisionCheckExistLineID(capture_fp->coll_data.floor_line_id) != FALSE)    /* nor one that has gone away */
++#else
+     if (capture_fp->coll_data.floor_line_id != -1)
++#endif
+     {
+         if (mpCollisionGetFCCommonFloor(capture_fp->coll_data.floor_line_id, this_pos, &dist_y, &this_fp->coll_data.floor_flags, &this_fp->coll_data.floor_angle) != FALSE)
+         {
 diff --git a/src/ft/ftdisplaymain.c b/src/ft/ftdisplaymain.c
 index ce39882..36368ba 100644
 --- a/src/ft/ftdisplaymain.c
@@ -7720,15 +7777,16 @@ index 0000000..46de4a2
 +
 +#endif
 diff --git a/src/gr/grremix/grremixstage.c b/src/gr/grremix/grremixstage.c
-index ac2cb63..022229e 100644
+index ac2cb63..9748aa0 100644
 --- a/src/gr/grremix/grremixstage.c
 +++ b/src/gr/grremix/grremixstage.c
-@@ -8,14 +8,19 @@
+@@ -8,14 +8,20 @@
  #include "grremixhazards.h"
  #include "grremixcrashbonus.h"
  #include "grremixstagerules.h"
 +#include "grremixchannels.h"
 +#include "remix/remix_channel_stage.h"
++#include "remix/remix_ikea_stage.h"
  #include <gr/ground.h>
  #include <sc/scene.h>
  #include <sc/sc1pmode/sc1pbonusstage.h>
@@ -7743,16 +7801,16 @@ index ac2cb63..022229e 100644
  #define GRREMIX_FUNC_PEACHS_CASTLE 0x8010B4AC
  #define GRREMIX_FUNC_SECTOR_Z 0x80107FCC
  #define GRREMIX_FUNC_CONGO_JUNGLE 0x80109FB4
-@@ -54,7 +59,7 @@ static u32 grRemixReadByte(u32 addr)
+@@ -54,7 +60,7 @@ static u32 grRemixReadByte(u32 addr)
  
  sb32 grRemixIsCustomKind(s32 gkind)
  {
 -    return (gkind >= GRREMIX_KIND_START) && (gkind <= GRREMIX_KIND_MAX);
-+    return ((gkind >= GRREMIX_KIND_START) && (gkind <= GRREMIX_KIND_MAX)) || (gkind == GRREMIX_KIND_CHANNELS);
++    return ((gkind >= GRREMIX_KIND_START) && (gkind <= GRREMIX_KIND_MAX)) || GRREMIX_KIND_IS_OWN(gkind);
  }
  
  GRFileInfo grRemixGetGroundFileInfo(s32 gkind)
-@@ -62,6 +67,13 @@ GRFileInfo grRemixGetGroundFileInfo(s32 gkind)
+@@ -62,6 +68,20 @@ GRFileInfo grRemixGetGroundFileInfo(s32 gkind)
      GRFileInfo info;
      u32 entry = REMIX_SYM_Stages__stage_file_table + (gkind * 8);
  
@@ -7763,14 +7821,21 @@ index ac2cb63..022229e 100644
 +
 +        return info;
 +    }
++    if (gkind == GRREMIX_KIND_IKEA)
++    {
++        info.file_id = IKEA_STAGE_FILE;
++        info.offset = IKEA_STAGE_HEADER;
++
++        return info;
++    }
      info.file_id = grRemixReadWord(entry);
      info.offset = grRemixReadWord(entry + 4);
  
-@@ -70,11 +82,19 @@ GRFileInfo grRemixGetGroundFileInfo(s32 gkind)
+@@ -70,11 +90,19 @@ GRFileInfo grRemixGetGroundFileInfo(s32 gkind)
  
  u32 grRemixGetGroundFunction(s32 gkind)
  {
-+    if (gkind == GRREMIX_KIND_CHANNELS)
++    if (GRREMIX_KIND_IS_OWN(gkind))
 +    {
 +        return GRREMIX_FUNC_CLONE;
 +    }
@@ -7779,18 +7844,18 @@ index ac2cb63..022229e 100644
  
  s32 grRemixGetStageClass(s32 gkind)
  {
-+    if (gkind == GRREMIX_KIND_CHANNELS)
++    if (GRREMIX_KIND_IS_OWN(gkind))
 +    {
 +        return nGRRemixStageClassBattle;
 +    }
      return grRemixReadByte(REMIX_SYM_Stages__class_table + gkind);
  }
  
-@@ -90,16 +110,28 @@ sb32 grRemixStageHasSmallExplosion(s32 gkind)
+@@ -90,16 +118,32 @@ sb32 grRemixStageHasSmallExplosion(s32 gkind)
  
  s32 grRemixGetDefaultMusicTrack(s32 gkind)
  {
-+    if (gkind == GRREMIX_KIND_CHANNELS)
++    if (GRREMIX_KIND_IS_OWN(gkind))
 +    {
 +        return 0;
 +    }
@@ -7799,7 +7864,7 @@ index ac2cb63..022229e 100644
  
  s32 grRemixGetBackgroundStage(s32 gkind)
  {
-+    if (gkind == GRREMIX_KIND_CHANNELS)
++    if (GRREMIX_KIND_IS_OWN(gkind))
 +    {
 +        return 0;
 +    }
@@ -7812,10 +7877,14 @@ index ac2cb63..022229e 100644
 +    {
 +        return CHANNEL_STAGE_ICON;
 +    }
++    if (gkind == GRREMIX_KIND_IKEA)
++    {
++        return IKEA_STAGE_ICON;
++    }
      return grRemixReadWord(REMIX_SYM_Stages__icon_offset_table + (gkind * 4)) & 0x00FFFFFF;
  }
  
-@@ -109,6 +141,11 @@ void grRemixGetStageName(s32 gkind, char *out_name)
+@@ -109,6 +153,16 @@ void grRemixGetStageName(s32 gkind, char *out_name)
      s32 i;
      s32 count = 0;
  
@@ -7824,10 +7893,15 @@ index ac2cb63..022229e 100644
 +        strcpy(out_name, "CHANNEL SURFING");
 +        return;
 +    }
++    if (gkind == GRREMIX_KIND_IKEA)
++    {
++        strcpy(out_name, "IKEA");
++        return;
++    }
      for (i = 0; (text != 0) && (i < 255) && (count < (GRREMIX_NAME_MAX - 1)); i++)
      {
          s32 c = grRemixReadByte(text + i);
-@@ -138,6 +175,11 @@ void grRemixGetStageTitle(s32 gkind, char *out_title)
+@@ -138,6 +192,16 @@ void grRemixGetStageTitle(s32 gkind, char *out_title)
      u32 text = grRemixReadWord(REMIX_SYM_Stages__string_table + (gkind * 4));
      s32 count = 0;
  
@@ -7836,30 +7910,35 @@ index ac2cb63..022229e 100644
 +        strcpy(out_title, "Channel Surfing");
 +        return;
 +    }
++    if (gkind == GRREMIX_KIND_IKEA)
++    {
++        strcpy(out_title, "IKEA");
++        return;
++    }
      while ((text != 0) && (count < (GRREMIX_NAME_MAX - 1)))
      {
          s32 c = grRemixReadByte(text + count);
-@@ -160,6 +202,10 @@ f32 grRemixGetPreviewZoom(s32 gkind)
+@@ -160,6 +224,10 @@ f32 grRemixGetPreviewZoom(s32 gkind)
  
      } zoom;
  
-+    if (gkind == GRREMIX_KIND_CHANNELS)
++    if (GRREMIX_KIND_IS_OWN(gkind))
 +    {
 +        return 0.34F;
 +    }
      zoom.word = grRemixReadWord(REMIX_SYM_Stages__zoom_table + (gkind * 4));
  
      return (zoom.value > 0.0F) ? zoom.value : 0.5F;
-@@ -175,7 +221,7 @@ sb32 grRemixGetPreviewPosition(s32 gkind, f32 *out_x, f32 *out_y, f32 *out_z)
+@@ -175,7 +243,7 @@ sb32 grRemixGetPreviewPosition(s32 gkind, f32 *out_x, f32 *out_y, f32 *out_z)
  
      } x, y, z;
  
 -    if (array == 0)
-+    if ((array == 0) || (gkind == GRREMIX_KIND_CHANNELS))
++    if ((array == 0) || GRREMIX_KIND_IS_OWN(gkind))
      {
          return FALSE;
      }
-@@ -215,6 +261,11 @@ void grRemixMakeGround(void)
+@@ -215,6 +283,11 @@ void grRemixMakeGround(void)
      s32 gkind = gSCManagerBattleState->gkind;
      u32 function = grRemixGetGroundFunction(gkind);
  
@@ -7872,14 +7951,16 @@ index ac2cb63..022229e 100644
       * a nonzero function (crash_btt_setup, crash_btp_setup), which then jumps to the bonus ground setup (0x80105700). */
      switch (grRemixGetStageClass(gkind))
 diff --git a/src/gr/grremix/grremixstage.h b/src/gr/grremix/grremixstage.h
-index 15afdce..b64ee77 100644
+index 15afdce..5859a72 100644
 --- a/src/gr/grremix/grremixstage.h
 +++ b/src/gr/grremix/grremixstage.h
-@@ -15,6 +15,7 @@
+@@ -15,6 +15,9 @@
  
  #define GRREMIX_KIND_START 0x29 /* first custom stage (Deku Tree) */
  #define GRREMIX_KIND_MAX 0xD7 /* Stages.MAX_STAGE_ID */
 +#define GRREMIX_KIND_CHANNELS 0xD8 /* Channel Surfing: this port's own (grremixchannels.c), with no row in the Remix tables */
++#define GRREMIX_KIND_IKEA 0xD9 /* a store on a piece of its car park (tools/install_ikea_stage.py); nor has it */
++#define GRREMIX_KIND_IS_OWN(gkind) (((gkind) == GRREMIX_KIND_CHANNELS) || ((gkind) == GRREMIX_KIND_IKEA))
  
  /* Stages.function_table entries that are not a hazard routine of the Remix build. */
  #define GRREMIX_FUNC_CLONE 0x801056F8 /* Stages.function.CLONE: a "jr ra"; the stage has no hazard code */
@@ -7924,7 +8005,7 @@ index 060cdb8..43c8bf5 100644
  /**
   * Time Twister warp ball (asm time_twister_bg_fade_ walk): top joint, first joint, four siblings along.
 diff --git a/src/gr/grremix/grremixstagebgm.c b/src/gr/grremix/grremixstagebgm.c
-index b9200f1..2cbc3c4 100644
+index b9200f1..de6fc5b 100644
 --- a/src/gr/grremix/grremixstagebgm.c
 +++ b/src/gr/grremix/grremixstagebgm.c
 @@ -42,7 +42,7 @@ void grRemixGetStageAlternateTracks(s32 gkind, s32 *out_tracks)
@@ -7932,7 +8013,7 @@ index b9200f1..2cbc3c4 100644
          u32 table_addr = REMIX_SYM_Stages__alternate_music_table + (gkind * GRREMIX_ALT_MUSIC_ENTRY_SIZE) +
                           (slot * GRREMIX_ALT_MUSIC_SLOT_SIZE);
 -        u32 alternate = remix_ram_image_read_half(table_addr);
-+        u32 alternate = (gkind == GRREMIX_KIND_CHANNELS) ? GRREMIX_ALT_MUSIC_NONE : remix_ram_image_read_half(table_addr);
++        u32 alternate = GRREMIX_KIND_IS_OWN(gkind) ? GRREMIX_ALT_MUSIC_NONE : remix_ram_image_read_half(table_addr);
  
          out_tracks[slot] = (alternate == GRREMIX_ALT_MUSIC_NONE) ? GMREMIX_BGM_NO_TRACK : (s32)alternate;
      }
@@ -8286,7 +8367,7 @@ index b3301fa..12d1efb 100644
          fp->jumps_used = ITREMIX_PWING_MARINA_BONK_JUMPS;
      }
 diff --git a/src/it/itremix/itremixspawn.c b/src/it/itremix/itremixspawn.c
-index 2f602d0..189d49c 100644
+index 2f602d0..ac2d622 100644
 --- a/src/it/itremix/itremixspawn.c
 +++ b/src/it/itremix/itremixspawn.c
 @@ -13,6 +13,7 @@
@@ -8301,7 +8382,7 @@ index 2f602d0..189d49c 100644
  {
      s32 stage = gSCManagerBattleState->gkind;
  
-+    if (stage == GRREMIX_KIND_CHANNELS)
++    if (GRREMIX_KIND_IS_OWN(stage))
 +    {
 +        stage = nGRKindPupupu;      /* as often as on most stages */
 +    }
@@ -8736,19 +8817,21 @@ index 7993dde..f0b2d5f 100644
      {
          return FALSE;
 diff --git a/src/mn/mnmaps/mnmaps.c b/src/mn/mnmaps/mnmaps.c
-index e26a316..e44c01c 100644
+index e26a316..4504c19 100644
 --- a/src/mn/mnmaps/mnmaps.c
 +++ b/src/mn/mnmaps/mnmaps.c
-@@ -484,6 +484,8 @@ void mnMapsAllocModelHeaps(void)
+@@ -484,6 +484,10 @@ void mnMapsAllocModelHeaps(void)
  			max = size;
  		}
  	}
 +	size = lbRelocGetFileSize(grRemixGetGroundFileInfo(GRREMIX_KIND_CHANNELS).file_id);
 +	max = (max < size) ? size : max;
++	size = lbRelocGetFileSize(grRemixGetGroundFileInfo(GRREMIX_KIND_IKEA).file_id);
++	max = (max < size) ? size : max;
  #else
  	for (i = 0; i < ARRAY_COUNT(dMNMapsFileInfos); i++)
  	{
-@@ -2337,13 +2339,33 @@ void mnMapsPreviewCameraThreadUpdate(GObj *gobj)
+@@ -2337,13 +2341,33 @@ void mnMapsPreviewCameraThreadUpdate(GObj *gobj)
  
  // 0x80133A00
  // In-page-only vertical move (row 1 ↔ row 2). Page transitions stay horizontal.
@@ -8783,7 +8866,7 @@ index e26a316..e44c01c 100644
  #endif
  	if (is_down != FALSE)
  	{
-@@ -2372,7 +2394,7 @@ s32 mnMapsGetHorizontalSlot(s32 slot, sb32 is_right)
+@@ -2372,7 +2396,7 @@ s32 mnMapsGetHorizontalSlot(s32 slot, sb32 is_right)
  
  #ifdef REGION_REMIX
  	/* Stages.asm right_ and left_: the column wraps, the row and the page stay */
@@ -8792,7 +8875,7 @@ index e26a316..e44c01c 100644
  #endif
  	for (i = 0; i < nMNMapsSlotCount; i++)
  	{
-@@ -2777,7 +2799,7 @@ void mnMapsInitVars(void)
+@@ -2777,7 +2801,7 @@ void mnMapsInitVars(void)
  	}
  #ifdef REGION_REMIX
  	sMNMapsCursorPage = mnRemixStageGridRulesClampPage(sMNMapsRemixSavedPage, sMNMapsPageCount);
@@ -8801,7 +8884,7 @@ index e26a316..e44c01c 100644
  #endif
  #ifdef PORT
  	{
-@@ -2857,7 +2879,7 @@ static void mnMapsRemixMoveRouletteCursor(void)
+@@ -2857,7 +2881,7 @@ static void mnMapsRemixMoveRouletteCursor(void)
  	}
  	while (mnRemixStageGridRulesRouletteRerolls(row, column) != 0);
  
@@ -8810,7 +8893,7 @@ index e26a316..e44c01c 100644
  	port_log("[mnmaps] roulette jumps to page %d slot %d stage %d\n", (int)sMNMapsCursorPage, (int)sMNMapsCursorSlot, (int)mnMapsGetGroundKind(sMNMapsCursorSlot));
  	func_800269C0_275C0(nMNMapsRemixFGMScroll);
  	mnMapsMakeNameAndEmblem(sMNMapsCursorSlot);
-@@ -2929,6 +2951,7 @@ static sb32 mnMapsRemixUpdatePage(void)
+@@ -2929,6 +2953,7 @@ static sb32 mnMapsRemixUpdatePage(void)
  		return FALSE;
  	}
  	sMNMapsCursorPage = page;
@@ -8819,25 +8902,26 @@ index e26a316..e44c01c 100644
  	{
  		func_800269C0_275C0(nSYAudioFGMMenuScroll2);
 diff --git a/src/mn/mnmaps/mnremixemblem.c b/src/mn/mnmaps/mnremixemblem.c
-index 6ecefdd..33f515a 100644
+index 6ecefdd..4bfab9e 100644
 --- a/src/mn/mnmaps/mnremixemblem.c
 +++ b/src/mn/mnmaps/mnremixemblem.c
-@@ -12,6 +12,8 @@
+@@ -12,6 +12,9 @@
  #include <string.h>
  #include "remix/remix_ram_image.h"
  #include "remix/remix_symbols.h"
 +#include "remix/remix_channel_stage.h"
++#include "remix/remix_ikea_stage.h"
 +#include "gr/grremix/grremixstage.h"
  #include "mn/mnmaps/mnremixemblem.h"
  
  #define MNREMIX_EMBLEM_ENTRY_SIZE 12
-@@ -59,6 +61,14 @@ sb32 mnRemixMapsGetEmblem(s32 gkind, u32 *sprite_offset, f32 *pos_x, f32 *pos_y)
+@@ -59,6 +62,14 @@ sb32 mnRemixMapsGetEmblem(s32 gkind, u32 *sprite_offset, f32 *pos_x, f32 *pos_y)
      u32 series, offset, x_bits, y_bits;
      u32 entry;
  
-+    if (gkind == GRREMIX_KIND_CHANNELS)
++    if (GRREMIX_KIND_IS_OWN(gkind))
 +    {
-+        *sprite_offset = CHANNEL_STAGE_EMBLEM;
++        *sprite_offset = (gkind == GRREMIX_KIND_IKEA) ? IKEA_STAGE_EMBLEM : CHANNEL_STAGE_EMBLEM;
 +        *pos_x = 3.0F;
 +        *pos_y = 19.0F;
 +
@@ -8860,10 +8944,10 @@ index 3a5bcb7..ca4e56b 100644
  /* Stages.ICON_WIDTH + 2 and ICON_HEIGHT + 2: the cursor step. The icon step is the width of the image (40 and 30) plus the padding 2. */
  #define MNREMIX_GRID_STEP_X 42
 diff --git a/src/mn/mnmaps/mnremixstagepages.c b/src/mn/mnmaps/mnremixstagepages.c
-index 0696094..cd9033b 100644
+index 0696094..3ea7356 100644
 --- a/src/mn/mnmaps/mnremixstagepages.c
 +++ b/src/mn/mnmaps/mnremixstagepages.c
-@@ -53,6 +53,17 @@ s32 mnRemixStagePagesLoad(sb32 is_tournament, s32 out_gkinds[MNREMIX_GRID_PAGES_
+@@ -53,6 +53,18 @@ s32 mnRemixStagePagesLoad(sb32 is_tournament, s32 out_gkinds[MNREMIX_GRID_PAGES_
              out_gkinds[page][cell] = mnRemixStagePagesReadCell(table_addr, mnRemixStageGridRulesGetTableIndex(page, cell));
          }
      }
@@ -8875,6 +8959,7 @@ index 0696094..cd9033b 100644
 +            out_gkinds[page_count][cell] = MNREMIX_STAGE_PAGES_EMPTY;
 +        }
 +        out_gkinds[page_count][0] = GRREMIX_KIND_CHANNELS;
++        out_gkinds[page_count][1] = GRREMIX_KIND_IKEA;
 +        out_gkinds[page_count][MNREMIX_GRID_CELLS - 1] = nGRRemixStage_RANDOM;
 +        page_count++;
 +    }

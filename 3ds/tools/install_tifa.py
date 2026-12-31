@@ -37,8 +37,8 @@ MAIN, MODEL, KICK, MOVES, ORB, ORB_PICTURE, LINK_LIGHT = 0xEC, 0x14C, 350, 235, 
 ATTR = 0x488
 CLOUD, CLOUD_ATTR, LOGO = 0x63, 0x754, 0xC848      # LOGO: the series logo behind the damage, in Falcon's model
 OUTFITS = len(body.COSTUMES)        # TIFA_OUTFITS in remix_added_fighters.h; the same again with the Japanese voice
-SIZE = 0.61         # a little shorter than Cloud
-SHIELD = 510.0      # the game multiplies this by SIZE: 311, against Falcon's 304
+SIZE = 0.56         # a head shorter than Cloud, a little taller than Shantae
+SHIELD = 510.0      # the game multiplies this by SIZE: 286, against Falcon's 304
 HIPS = 444.73        # height of Falcon's hips in his skeleton
 SHIELD_REACH = 1.5  # how far the shield stands from her feet: the shield poses are Falcon's, for a body of 1.05
 # Her stock icon, in rows 1 to 8 as everyone's. Light, plain and dark hair, skin and its shade, eyes, mouth.
@@ -90,7 +90,7 @@ CYAN_ORBS = 21
 ORBS = {m: (22, 28) for m in range(205, 210)}
 DOLPHIN_BLOW = 210, 213
 FINISHER = (8, 65, 120, 45)     # Dolphin Blow's last hit: damage, angle, scale, base
-USP_RISE = 2.34      # how far Mario's jump carries her, against his own; her size comes on top
+USP_RISE = 2.55      # how far Mario's jump carries her, against his own; her size comes on top
 
 
 def model_files(pak):
@@ -695,7 +695,7 @@ def write_voices():
 
 def register_files(first, count, folder='reloc_tifa'):
     RELOC_H.write_text(re.sub(r'(#define RELOC_FILE_COUNT) \d+', rf'\1 {first + count}', RELOC_H.read_text()))
-    order = ['reloc_tifa', 'reloc_gex', 'reloc_channels', 'reloc_brian', 'reloc_shantae']       # as they are installed
+    order = ['reloc_tifa', 'reloc_gex', 'reloc_channels', 'reloc_brian', 'reloc_shantae', 'reloc_ikea']       # as they are installed
     later = order[order.index(folder):]
     lines = [line for line in RELOC_CPP.read_text().splitlines() if not any(f'{name}/' in line for name in later)]
     while lines[-1].strip() in ('};', ''):

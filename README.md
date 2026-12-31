@@ -23,7 +23,7 @@ Data, saves and settings are in `/3ds/smashremix/`.
 ## What is added
 
 - **Fighters:** Pichu, Young Zelda, Cloud, Tifa, Gex, Brian (Quest 64), Shantae and Gilbert.
-- **Stage:** Channel Surfing, after Gex 3's TV worlds.
+- **Stages:** Channel Surfing, after Gex 3's TV worlds, and a floating IKEA.
 - **3DS:** stereoscopic 3D with the percentages, stocks and series logos in front of the stage; Remix options, player panel and training menu on the touch screen; optional widescreen view; C-stick for smash attacks, tilts or jumping; tap jump on or off.
 - **1P Game co-op** with a CPU partner.
 - **Old 3DS / 2DS:** an experimental build of its own. It is slower.

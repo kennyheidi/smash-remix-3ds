@@ -43,6 +43,8 @@ def install_extras():
     install_brian()
     from install_shantae import main as install_shantae
     install_shantae()
+    from install_ikea_stage import main as install_ikea_stage
+    install_ikea_stage()
     from fit_sizes import main as fit_sizes
     fit_sizes()
     # Robert's move restore rewrites the RAM image, so the EXTRA light-spark

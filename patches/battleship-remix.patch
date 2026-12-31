@@ -991,6 +991,22 @@ index 302c0f2..d4e75a4 100644
   */
  #define REMIX_HUD_TEXT_SLOTS 128
  #define REMIX_HUD_BAR_SLOTS 16
+diff --git a/port/remix/remix_ikea_stage.h b/port/remix/remix_ikea_stage.h
+new file mode 100644
+index 0000000..519e8ee
+--- /dev/null
++++ b/port/remix/remix_ikea_stage.h
+@@ -0,0 +1,10 @@
++/* Written by tools/install_ikea_stage.py. */
++#ifndef REMIX_IKEA_STAGE_H
++#define REMIX_IKEA_STAGE_H
++
++#define IKEA_STAGE_FILE 0x189b
++#define IKEA_STAGE_HEADER 0x14
++#define IKEA_STAGE_ICON 0x3d6c4
++#define IKEA_STAGE_EMBLEM 0x11e10
++
++#endif
 diff --git a/port/remix/remix_ram_image.cpp b/port/remix/remix_ram_image.cpp
 index 1d45084..7afd55b 100644
 --- a/port/remix/remix_ram_image.cpp
@@ -1191,10 +1207,10 @@ index 73df903..f02f995 100644
 -    { 96, "Poly Crash" },
 +    { 96, "Pichu" },
 diff --git a/port/resource/RelocFileTable.remix.cpp b/port/resource/RelocFileTable.remix.cpp
-index b97b343..dd8bf14 100644
+index b97b343..42bcb79 100644
 --- a/port/resource/RelocFileTable.remix.cpp
 +++ b/port/resource/RelocFileTable.remix.cpp
-@@ -5465,4 +5465,847 @@ const char* const gRelocFileTable[RELOC_FILE_COUNT] = {
+@@ -5465,4 +5465,850 @@ const char* const gRelocFileTable[RELOC_FILE_COUNT] = {
  	"reloc_misc/file_5452", /* 5452 */
  	"reloc_misc/file_5453", /* 5453 */
  	"reloc_misc/file_5454", /* 5454 */
@@ -2041,16 +2057,19 @@ index b97b343..dd8bf14 100644
 +	"reloc_shantae/file_6295", /* 6295 */
 +	"reloc_shantae/file_6296", /* 6296 */
 +	"reloc_shantae/file_6297", /* 6297 */
++	"reloc_ikea/file_6298", /* 6298 */
++	"reloc_ikea/file_6299", /* 6299 */
++	"reloc_ikea/file_6300", /* 6300 */
  };
 diff --git a/port/resource/RelocFileTable.remix.h b/port/resource/RelocFileTable.remix.h
-index d1d9517..71559fd 100644
+index d1d9517..056717a 100644
 --- a/port/resource/RelocFileTable.remix.h
 +++ b/port/resource/RelocFileTable.remix.h
 @@ -1,6 +1,6 @@
  #pragma once
  
 -#define RELOC_FILE_COUNT 5455
-+#define RELOC_FILE_COUNT 6298
++#define RELOC_FILE_COUNT 6301
  
  #ifdef __cplusplus
  extern "C" {
