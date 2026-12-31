@@ -10,10 +10,13 @@
 #include "remix/remix_cvar_save.h"
 #include "remix/remix_symbols.h"
 #include "remix/remix_port_version.h"
+#include "remix/remix_whats_new.h"
 #include "update_3ds.h"
 #include "enhancements/enhancements.h"
 extern "C" {
 #include "native_controls.h"
+#include "native_bottom.h"
+#include "native_spinner.h"
 #include "native_display.h"
 }
 
@@ -62,6 +65,9 @@ enum Action {
     ACT_KO_ALL,
     ACT_UPDATE_AUTO,
     ACT_UPDATE_NOW,
+    ACT_WHATS_NEW,
+    ACT_SPINNER,
+    ACT_SPINNER_RESET,
 };
 
 struct RowDef {
@@ -80,6 +86,7 @@ struct PageDef {
 std::vector<PageDef> sPages;
 bool sBuilt;
 int sTrainingPage = -1;
+int sWhatsNew;      /* 0: the newest version */
 
 const char *const kProfileNames[REMIX_TOGGLE_PROFILE_COUNT] = {
     "Community", "Tournament", "Netplay", "Japanese",
@@ -123,6 +130,34 @@ void AddInput(PageDef &page, const std::string &title, Action action, uint32_t a
 
 void AddAdjustable(PageDef &page, int kind, const std::string &title, Action action, uint32_t a = 0, int32_t b = 0) {
     page.rows.push_back({ static_cast<uint8_t>(kind), static_cast<uint8_t>(action), a, b, title });
+}
+
+/** The About page, with what the chosen version brought. */
+void FillAbout(PageDef &page) {
+    page.rows.clear();
+    page.name = "About";
+    AddHeader(page, "Smash Remix for Nintendo 3DS");
+    AddText(page, "Port version " REMIX_PORT_VERSION);
+    AddHeader(page, "What's New");
+    AddAdjustable(page, PORT_MENU_ROW_COMBO, "Version", ACT_WHATS_NEW);
+    AddText(page, kRemixWhatsNew[sWhatsNew].date);
+    for (const char *line : kRemixWhatsNew[sWhatsNew].lines) {
+        if (line == nullptr) break;
+        AddText(page, line);
+    }
+    AddHeader(page, "About This Port");
+    AddText(page, "Smash Remix 2.0.1 native C port");
+    AddText(page, "Bottom-screen menu for Nintendo 3DS");
+    AddText(page, "Based on BattleShip by the Smash 64 decomp");
+    AddText(page, "Uses your own Smash Remix 2.0.1 ROM");
+    AddText(page, "Credits and AI disclaimer: 2 pages back");
+    AddHeader(page, "Menu Controls");
+    AddText(page, "SELECT or B: close this menu");
+    AddText(page, "D-pad up/down: choose a row");
+    AddText(page, "D-pad left/right, A: change a row");
+    AddText(page, "Hold X: move in finer steps");
+    AddText(page, "L / R: switch pages");
+    AddText(page, "Tap rows or drag the list");
 }
 
 bool IsProfileLoaderRow(const remix_toggles::Toggle &toggle) {
@@ -374,21 +409,20 @@ void BuildPages() {
 
     {
         PageDef page;
-        page.name = "About";
-        AddHeader(page, "Smash Remix for Nintendo 3DS");
-        AddText(page, "Port version " REMIX_PORT_VERSION);
-        AddText(page, "Smash Remix 2.0.1 native C port");
-        AddText(page, "Bottom-screen menu for Nintendo 3DS");
-        AddText(page, "Based on BattleShip by the Smash 64 decomp");
-        AddText(page, "Uses your own Smash Remix 2.0.1 ROM");
-        AddText(page, "Credits and AI disclaimer: previous page");
-        AddHeader(page, "Menu Controls");
-        AddText(page, "SELECT or B: close this menu");
-        AddText(page, "D-pad up/down: choose a row");
-        AddText(page, "D-pad left/right, A: change a row");
-        AddText(page, "Hold X: move in finer steps");
-        AddText(page, "L / R: switch pages");
-        AddText(page, "Tap rows or drag the list");
+        page.name = "Fidget Spinner";
+        AddHeader(page, "Fidget Spinner");
+        AddButton(page, "Open the spinner", ACT_SPINNER);
+        AddText(page, "Flick it with the stylus or a finger.");
+        AddText(page, "Flick again to make it faster.");
+        AddText(page, "Hold still on it to brake.");
+        AddText(page, "BACK on the touch screen puts it away.");
+        AddButton(page, "Reset the spin count", ACT_SPINNER_RESET);
+        sPages.push_back(std::move(page));
+    }
+
+    {
+        PageDef page;
+        FillAbout(page);
         sPages.push_back(std::move(page));
     }
 
@@ -596,6 +630,12 @@ void FillRow(int page, int row, PortMenuRowInfo *info) {
             info->current = (def.action == ACT_UPDATE_AUTO) ? updateIsAutomatic() : updateIsAsked();
             CopyText(info->value, (def.action == ACT_UPDATE_AUTO) ? (info->current ? "Daily" : "Off") : (info->current ? "Yes" : "No"));
             break;
+        case ACT_WHATS_NEW:
+            info->min = 0;
+            info->max = REMIX_WHATS_NEW_COUNT - 1;
+            info->current = sWhatsNew;
+            CopyText(info->value, kRemixWhatsNew[sWhatsNew].version);
+            break;
         case ACT_KEEP_SCORES:
             info->min = 0;
             info->max = 1;
@@ -712,6 +752,10 @@ void AdjustRow(int page, int row, int raw) {
         case ACT_UPDATE_NOW:
             updateAsk(!updateIsAsked());
             break;
+        case ACT_WHATS_NEW:
+            sWhatsNew = Wrap(sWhatsNew + delta, 0, REMIX_WHATS_NEW_COUNT - 1);
+            FillAbout(sPages[page]);
+            break;
         case ACT_KEEP_SCORES: {
             PortMenuRowInfo info;
             FillRow(page, row, &info);
@@ -796,6 +840,12 @@ extern "C" int portMenuRowActivate(int page, int row) {
             return gmRemixMatchResetRequest() ? 1 : 0;
         case ACT_KO_ALL:
             return gmRemixMatchKoAllRequest() ? 1 : 0;
+        case ACT_SPINNER:
+            nativeBottomSpinnerOpen();
+            return 1;
+        case ACT_SPINNER_RESET:
+            nativeSpinnerReset();
+            return 0;
         case ACT_PANEL_RESET:
             remix_panel_reset();
             return 0;
@@ -878,6 +928,9 @@ extern "C" const char *portMenuRowTip(int page, int row) {
         case ACT_KO_ALL: tip = "Every fighter on screen loses one stock at once, in any mode. The run sets no high score then."; break;
         case ACT_UPDATE_AUTO: tip = "Asks this project's page once a day, before the game starts and only with Wi-Fi. Nothing installs by itself."; break;
         case ACT_UPDATE_NOW: tip = "Closes nothing now: the next start of the game looks for a new version."; break;
+        case ACT_SPINNER: tip = "Opens the spinner. The match goes on and the buttons still play it."; break;
+        case ACT_SPINNER_RESET: tip = "Sets every spin count and the fastest speed back to 0."; break;
+        case ACT_WHATS_NEW: tip = "Left and right: the changes of the other versions. Up and down: move the text."; break;
         case ACT_KEEP_SCORES: tip = "1P records are saved even with options that show High Scores Disabled."; break;
         case ACT_P1_CPU:
             tip = "Player 1 starts as a CPU in VS, Classic, Training, and Bonus.";

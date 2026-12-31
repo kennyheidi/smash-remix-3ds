@@ -43,6 +43,7 @@ static ExtraFgmBank banks[] =
     { 0x800, 2, "audio/brian_sounds.bin" },      /* install_brian.py */
     { 0x802, 19, "audio/shantae_voices.bin" },   /* install_shantae.py */
     { 0x815, 1, "audio/gex_theme.bin", 0, 0, 0, 1 }, /* install_gex.py: his victory music */
+    { 0x816, 1, "audio/shantae_fireball.bin" },  /* install_shantae.py */
 };
 static ExtraFgmChannel channels[EXTRA_FGM_CHANNELS];
 

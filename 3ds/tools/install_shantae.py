@@ -38,12 +38,14 @@ UNIT, FIELD = body.MELEE, 34 / SIZE     # one of Melee's units: on her body, and
 # The C side holds these offsets: remix_css_data.h and remix_added_fighters.h.
 PORTRAIT, NAME, CARD, LOGO_SPRITE, MODEL_DESC = 0x37FB8, 0x2A1D4, 0xECD0, 0x117BC, 0x12F00
 GOOGLE_CARD = 0xEF10
+GOOGLE_NAME = 0x2A6A8
 
 # The mod's clips in FGM order: what for, number of the file. SHANTAE_FGM_* in ftremixshantae.c.
 FIRST_FGM = 0x802
 CLIPS = (('taunt', 22), ('fire', 10), ('counter', 9), ('spin', 17), ('smash1', 2), ('smash2', 3), ('smash3', 4), ('light', 5), ('jump', 6),
          ('dead', 13), ('fly', 14), ('star', 11), ('dizzy', 12), ('heavy', 15), ('asleep', 16), ('teeter', 19), ('fall', 20), ('damage', 21), ('select', 18))
 FGM = {name: FIRST_FGM + i for i, (name, _) in enumerate(CLIPS)}
+FGM['fireball'] = 0x816     # her own line for the neutral special, a bank of its own: Gex's music follows hers
 VOICE_SWAP = {0x151: 'taunt', 0x152: 'light', 0x154: 'light', 0x159: 'smash1', 0x15A: 'spin', 0x15B: 'smash2', 0x15C: 'fire', 0x15E: 'dizzy',
               0x15F: 'damage', 0x161: 'light', 0x164: 'asleep', 0x165: 'light'}
 
@@ -184,7 +186,7 @@ def own_scripts():
             **{m: fsmash for m in range(177, 182)}, 182: usmash, 183: dsmash, 148: forward, 149: back, 164: (*voice('taunt'), 0),
             68: down(6, 8, ((KNEE, 4.7), (CHEST, 3.9)), ((KNEE_TWO, 4.7), (CHEST, 3.9))), 69: down(6, 6, ((FOOT_TWO, 4.7), (KNEE_TWO, 3.9), (CHEST, 3.9)), ((FOOT_TWO, 4.7), (KNEE_TWO, 3.9), (CHEST, 3.9))),
             81: climb(10, 4, (FOOT, 6, 4.7), (KNEE, 6, 3.9), (HIPS, 6, 3.1), (CHEST, 6, 3.9)), 83: climb(6, 6, (HAND, 10, 5.1), (15, 8, 3.1), (8, 8, 3.1)),
-            199: (0,), 200: (0,), 201: (0,), 202: (0,), 203: (*at(15), *voice('fire'), 0), 204: (*at(15), *voice('fire'), 0),
+            199: (0,), 200: (0,), 201: (0,), 202: (0,), 203: (*at(15), *voice('fireball'), 0), 204: (*at(15), *voice('fireball'), 0),
             **{m: (*voice('spin'), 0) for m in (205, 206, 208, 209)}, 207: storm, **{m: cannon for m in range(210, 214)}}
 
 
@@ -431,7 +433,7 @@ def shots_file():
     mix = lambda a, b, t: tuple(int(x + (y - x) * max(0, min(1, t))) for x, y in zip(a, b))
     flame = lambda p: mix((226, 44, 6), (255, 226, 96), (p[0] + 0.75) / 1.5)
     iron = lambda p: mix((26, 26, 34), (176, 178, 196), max(0.0, p @ np.array([.35, .8, .5])) ** 2 + .12)
-    shots = ((ball(72, flame, 1.1), dict(size=160, box=60, damage=9, angle=361, scale=70, base=20, element=FIRE, sfx=0x1B, flags=0x1C)),
+    shots = ((ball(72, flame, 1.1), dict(size=160, box=60, damage=9, angle=361, scale=70, base=30, element=FIRE, sfx=0x1B, flags=0x1C)),
              (ball(84, iron), dict(size=186, box=70, damage=5, angle=270, scale=120, base=50, element=0, sfx=0x25, flags=0x14)))
     data, slots = bytearray(4 + 0x34 * len(shots)), []
     data += bytes(-len(data) % 8)
@@ -546,6 +548,7 @@ def add_art(pak, look, logo):
     keep = dict(LETTERS)
     LETTERS.update(A=(0x1838, 14, 22), H=(0x1BC88, 13, 20), N=(0x35B0, 5, 12), E=(0x35B0, 14, 20))
     pak = add_sprite(pak, tifa.NAMES, NAME, tifa.NAME_SOURCE, False, name_plate(names, intern, 'SHANTAE'), (72, 72, 16))
+    pak = add_sprite(pak, tifa.NAMES, GOOGLE_NAME, tifa.NAME_SOURCE, False, name_plate(names, intern, 'GOOGLE'), (72, 72, 16))
     LETTERS.clear()
     LETTERS.update(keep)
     cards, intern, _, _ = payload(pak, tifa.CARDS)
@@ -576,12 +579,17 @@ def google_card(pak):
 
 
 def write_voices():
-    clips, first = [tifa.clip(next((WORK / 'sounds').glob(f'{n:02d}_*.wav'))) for _, n in CLIPS], 0
+    write_bank('shantae_voices.bin', [tifa.clip(next((WORK / 'sounds').glob(f'{n:02d}_*.wav'))) for _, n in CLIPS])
+    write_bank('shantae_fireball.bin', [tifa.clip(WORK / 'sounds' / 'vo_Fireball.wav')])
+
+
+def write_bank(name, clips):
+    first = 0
     words = [len(clips)]
     for c in clips:
         words += [first, len(c)]
         first += len(c)
-    (ASSETS / 'audio' / 'shantae_voices.bin').write_bytes(struct.pack(f'<{len(words)}I', *words) + b''.join(c.tobytes() for c in clips))
+    (ASSETS / 'audio' / name).write_bytes(struct.pack(f'<{len(words)}I', *words) + b''.join(c.tobytes() for c in clips))
 
 
 def main():

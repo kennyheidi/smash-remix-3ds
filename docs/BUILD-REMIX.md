@@ -1,6 +1,6 @@
 # Building Smash Remix for 3DS
 
-> **You need `rom.patch`**, the data of the added fighters and stages that is not in the ROM: [download it from the release](https://github.com/kennyheidi/smash-remix-3ds/releases/download/v1.0.1/rom.patch). SHA-256 `a0fc1ee7438d7e88a46c2329382112b1f787f6bac2683334ea8f6b2ec8e7dc93`.
+> **You need `rom.patch`**, the data of the added fighters and stages that is not in the ROM: [download it from the release](https://github.com/kennyheidi/smash-remix-3ds/releases/download/v1.0.2/rom.patch). SHA-256 `a0fc1ee7438d7e88a46c2329382112b1f787f6bac2683334ea8f6b2ec8e7dc93`.
 
 ## The short way
 

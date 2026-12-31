@@ -366,8 +366,9 @@ def shield_poses(pak, rig, body=body):
         for joint in range(count + 1):
             stream = streams.get(table // 4 + joint)
             if stream is not None:
-                slots.append([len(data) // 4 + joint + (8 if joint == count else 0), stream])
-        data += bytes((count + 9) * 4)
+                # the shield's own comes last, behind the tail's: with the stick held it goes where this one says
+                slots.append([len(data) // 4 + joint + (len(tail) // row if joint == count else 0), stream])
+        data += bytes((count + len(tail) // row + 1) * 4)
     slots.sort()
     write_chain(data, slots)
     return (bytes(data), slots[0][0], extern, deps), moved

@@ -10,7 +10,7 @@ It builds on [2gifts' Smash 64 port for the New 3DS](https://github.com/2gifts/s
 
 ## You need your own ROM
 
-[Release 1.0.1](https://github.com/kennyheidi/smash-remix-3ds/releases/tag/v1.0.1) has an empty CIA for New 3DS (copy `rom.patch` to `/3ds/remix/` as well) and an Android APK. You can also build it yourself with [docs/BUILD-REMIX.md](docs/BUILD-REMIX.md). No ROM is included. On first start the game asks for your **Smash Remix 2.0.1** ROM, checks it, and builds its data from it.
+[Release 1.0.2](https://github.com/kennyheidi/smash-remix-3ds/releases/tag/v1.0.2) has an empty CIA for New 3DS (copy `rom.patch` to `/3ds/remix/` as well) and an Android APK. You can also build it yourself with [docs/BUILD-REMIX.md](docs/BUILD-REMIX.md). No ROM is included. On first start the game asks for your **Smash Remix 2.0.1** ROM, checks it, and builds its data from it.
 
 1. Make the ROM with the official [Smash Remix patcher](https://smashremix.net/patcher/) from your own copy of Super Smash Bros.
 2. Copy it to the SD card as `/3ds/remix/<any name>.z64`. It must be exactly 65,536,000 bytes (SHA-256 `7efec9e0983656bb0219a23c511cd1505a5f84d524e50ad4284dc1c7eb4d1403`).
@@ -33,7 +33,7 @@ There is no wireless or online play.
 
 ## Building
 
-Use the [build page](https://kennyheidi.github.io/smash-remix-3ds/) or see [docs/BUILD-REMIX.md](docs/BUILD-REMIX.md). You need your ROM; the build script downloads [`rom.patch`](https://github.com/kennyheidi/smash-remix-3ds/releases/download/v1.0.1/rom.patch), the data of the added fighters and stages, by itself.
+Use the [build page](https://kennyheidi.github.io/smash-remix-3ds/) or see [docs/BUILD-REMIX.md](docs/BUILD-REMIX.md). You need your ROM; the build script downloads [`rom.patch`](https://github.com/kennyheidi/smash-remix-3ds/releases/download/v1.0.2/rom.patch), the data of the added fighters and stages, by itself.
 
 ## NOTICE
 

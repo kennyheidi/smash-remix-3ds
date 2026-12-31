@@ -638,6 +638,28 @@ index 66130ae..bce8a84 100644
      {
          if (mpCollisionGetFCCommonFloor(capture_fp->coll_data.floor_line_id, this_pos, &dist_y, &this_fp->coll_data.floor_flags, &this_fp->coll_data.floor_angle) != FALSE)
          {
+diff --git a/src/ft/ftcomputer.c b/src/ft/ftcomputer.c
+index c8bdd2d..b6b6827 100644
+--- a/src/ft/ftcomputer.c
++++ b/src/ft/ftcomputer.c
+@@ -6,6 +6,7 @@
+ #ifdef REGION_REMIX
+ #include "ft/ftremix/ftremixhooks.h"
+ #include "ft/ftremix/ftremixfields.h"
++#include "ft/ftremix/ftremixaiadded.h"
+ #include "ft/ftremix/ftremixaitables.h"
+ #include "remix/remix_roster_data.h" /* REMIX_ID_*: a Remix id is also its port fkind */
+ #include "ft/ftremix/ftremixaicombat.h"
+@@ -8342,6 +8343,9 @@ void ftComputerProcessAll(GObj *fighter_gobj)
+ #endif
+         }
+         ftComputerUpdateInputs(fp);
++#if defined(PORT) && defined(REGION_REMIX)
++        ftRemixAiAddedInputs(fp);
++#endif
+     }
+ }
+ 
 diff --git a/src/ft/ftdisplaymain.c b/src/ft/ftdisplaymain.c
 index ce39882..36368ba 100644
 --- a/src/ft/ftdisplaymain.c
@@ -3046,6 +3068,802 @@ index 6d322fa..cf103ca 100644
  /**
   * Grows Kirby's vanilla specials with the copy abilities' actions of Remix's Kirby action array.
   * Returns the number of routine slots that did not resolve to a port routine.
+diff --git a/src/ft/ftremix/ftremixaiadded.c b/src/ft/ftremix/ftremixaiadded.c
+new file mode 100644
+index 0000000..31361ea
+--- /dev/null
++++ b/src/ft/ftremix/ftremixaiadded.c
+@@ -0,0 +1,499 @@
++#if defined(PORT) && defined(REGION_REMIX)
++
++#include "ft/ftremix/ftremixaiadded.h"
++#include "ft/ftremix/ftremixailv10rules.h"
++#include "ft/ftremix/ftremixaimovementrules.h"
++#include "ft/ftremix/ftremixaipostcommon.h"
++#include "ft/ftremix/ftremixaiweightrules.h"
++#include "ft/ftremix/ftremixaiaddedlists.h"
++#include "gm/gmremixtoggle.h"
++#include "remix/remix_added_fighters.h"
++#include <mp/mpdef.h>
++#include <sys/utils.h>
++
++#define AI_NSP FTREMIX_AI_WEIGHT_INPUT_NSP
++#define AI_USP FTREMIX_AI_WEIGHT_INPUT_USP
++#define AI_DSP FTREMIX_AI_WEIGHT_INPUT_DSP
++#define AI_PICHU 0x60
++#define AI_YOUNG_ZELDA 0x61
++#define AI_GILBERT 0x62
++#define AI_CLOUD 0x63
++
++/* The common rules weigh a move by one over its first frame squared: a jab is about 0.04, a grab 0.03, a smash 0.004. */
++#define AI_CHANCE_OFTEN 0.06F
++#define AI_CHANCE_MAINLY 0.15F
++#define AI_CHANCE_SOMETIMES 0.02F
++#define AI_USP_BELOW 260.0F             /* somebody in the air this far above is worth an up special */
++#define AI_USP_COMBO 0.12F
++#define AI_USP_ANTI_AIR 0.008F
++#define AI_HOP_NEAR 380.0F
++#define AI_HOP_FAR 1250.0F
++#define AI_HOP_WAIT 45
++#define AI_AERIAL_MARGIN 170.0F         /* she or he drifts and the body has some width */
++#define AI_FALL_ABOVE 220.0F            /* no fast fall away from somebody higher than this */
++#define AI_ORB_HOLD_X 380.0F
++#define AI_ORB_HOLD_Y 480.0F
++#define AI_ORB_OPENING_CHANCE 0.5F
++#define AI_ORB_AIR_CHANCE 0.12F
++#define AI_ORB_LANDING 2600.0F          /* how high somebody may still be when she puts an orb where they land */
++#define AI_CHARGE_NEAR 900.0F
++#define AI_CHARGE_MAX 50
++
++/* Where the neutral special is worth throwing out at somebody it does not reach yet. */
++typedef struct FTRemixAiSetup
++{
++    s32 fkind;
++    f32 near, far;                      /* how far away they are */
++    f32 below, above;                   /* and how much lower or higher */
++    f32 chance;                         /* per decision, about one a frame */
++    s32 wait;                           /* frames until the next one */
++    sb32 is_charged;                    /* held longer while they are far away */
++
++} FTRemixAiSetup;
++
++static const FTRemixAiSetup sFTRemixAiSetups[] =
++{
++    { REMIX_TIFA, 200.0F, 1500.0F, -450.0F, 500.0F, 0.25F, 20, FALSE },
++    { REMIX_SHANTAE, 800.0F, 3200.0F, -250.0F, 400.0F, 0.07F, 130, TRUE },
++    { REMIX_BRIAN, 800.0F, 2600.0F, -300.0F, 300.0F, 0.07F, 150, TRUE },
++    { AI_YOUNG_ZELDA, 800.0F, 3000.0F, -250.0F, 500.0F, 0.07F, 150, TRUE },
++    { AI_CLOUD, 900.0F, 2400.0F, -250.0F, 350.0F, 0.04F, 130, FALSE },
++    { AI_PICHU, 900.0F, 2400.0F, -500.0F, 250.0F, 0.04F, 120, FALSE },
++    { AI_GILBERT, 900.0F, 2800.0F, -200.0F, 350.0F, 0.05F, 150, FALSE },
++};
++
++/* What the CPU of each player waits for, in frames. */
++typedef struct FTRemixAiAddedState
++{
++    s32 setup_wait, hop_wait, charge_tics;
++    sb32 is_stick_down;
++
++} FTRemixAiAddedState;
++
++static FTRemixAiAddedState sFTRemixAiAddedStates[GMCOMMON_PLAYERS_MAX];
++
++FTComputerAttack *ftRemixAiAddedAttackList(s32 fkind)
++{
++    switch (fkind)
++    {
++    case REMIX_TIFA:
++        return sFTRemixAiAddedTIFA;
++    case REMIX_GEX:
++        return sFTRemixAiAddedGEX;
++    case REMIX_BRIAN:
++        return sFTRemixAiAddedBRIAN;
++    case REMIX_SHANTAE:
++        return sFTRemixAiAddedSHANTAE;
++    case AI_PICHU:
++        return sFTRemixAiAddedPICHU;
++    case AI_YOUNG_ZELDA:
++        return sFTRemixAiAddedYZELDA;
++    case AI_GILBERT:
++        return sFTRemixAiAddedGILBERT;
++    case AI_CLOUD:
++        return sFTRemixAiAddedCLOUD;
++    default:
++        return NULL;
++    }
++}
++
++static sb32 ftRemixAiAddedPlays(FTStruct *fp)
++{
++    return (ftRemixAiIsLevelTen(fp->level) != FALSE) && (ftRemixAiAddedAttackList(fp->fkind) != NULL);
++}
++
++static f32 ftRemixAiAddedHeightOf(FTStruct *fp, FTStruct *target_fp)
++{
++    return target_fp->joints[nFTPartsJointTopN]->translate.vec.f.y - fp->joints[nFTPartsJointTopN]->translate.vec.f.y;
++}
++
++static sb32 ftRemixAiAddedIsAttacking(FTStruct *target_fp)
++{
++    return (target_fp->status_id >= nFTCommonStatusAttack11) && (target_fp->status_id <= nFTCommonStatusAttackAirEnd);
++}
++
++/** Tifa's orb has somebody: it hits over and over, so there is time for something big before it bursts. */
++static sb32 ftRemixAiAddedOrbHolds(FTStruct *fp, FTStruct *target_fp)
++{
++    Vec3f orb;
++    f32 x, y;
++
++    if ((fp->fkind != REMIX_TIFA) || (ftRemixTifaOrbPosition(fp, &orb) == FALSE))
++    {
++        return FALSE;
++    }
++    x = target_fp->joints[nFTPartsJointTopN]->translate.vec.f.x - orb.x;
++    y = target_fp->joints[nFTPartsJointTopN]->translate.vec.f.y - orb.y;
++
++    return (ABSF(x) < AI_ORB_HOLD_X) && (y > -AI_ORB_HOLD_Y) && (y < AI_ORB_HOLD_X);
++}
++
++/** What she does with whoever the orb holds: launchers that lead on to more, and the smashes. */
++static f32 ftRemixAiAddedOrbFinisher(s32 input_kind)
++{
++    switch (input_kind)
++    {
++    case 0x17:                          /* up tilt, up air */
++    case 0x19:                          /* up smash */
++    case 0x46:
++        return 0.35F;
++    case 0x15:                          /* forward smash */
++    case 0x43:                          /* forward air */
++    case 0x47:                          /* dash attack */
++        return 0.25F;
++    case AI_DSP:
++    case AI_USP:
++        return 0.15F;
++    case AI_NSP:
++        return 0.0F;
++    default:
++        return 0.03F;
++    }
++}
++
++/** An up special leaves her or him helpless, so it only follows a hit or meets somebody coming down. */
++static f32 ftRemixAiAddedUspChance(FTStruct *fp, FTStruct *target_fp, f32 chance)
++{
++    if ((target_fp->ga == nMPKineticsGround) || (ftRemixAiAddedHeightOf(fp, target_fp) < AI_USP_BELOW) || (fp->coll_data.floor_line_id < 0))
++    {
++        return 0.0F;
++    }
++    if (target_fp->is_hitstun)
++    {
++        return chance * AI_USP_COMBO;
++    }
++    return (fp->ga == nMPKineticsGround) ? AI_USP_ANTI_AIR : 0.0F;
++}
++
++f32 ftRemixAiAddedAttackChance(FTStruct *fp, FTStruct *target_fp, s32 input_kind, f32 chance)
++{
++    if (ftRemixAiAddedOrbHolds(fp, target_fp) != FALSE)
++    {
++        return ftRemixAiAddedOrbFinisher(input_kind);
++    }
++    switch (input_kind)
++    {
++    case AI_USP:
++        return ftRemixAiAddedUspChance(fp, target_fp, chance);
++
++    case AI_NSP:
++        if (fp->fkind == REMIX_TIFA)
++        {
++            /* A second orb sets off the first, so she keeps the one she has. */
++            if (ftRemixTifaHasOrb(fp) != FALSE)
++            {
++                return 0.0F;
++            }
++            return (chance > AI_CHANCE_MAINLY) ? chance : AI_CHANCE_MAINLY;
++        }
++        if (fp->fkind == REMIX_GEX)     /* his tongue is a grab */
++        {
++            return (chance > AI_CHANCE_SOMETIMES) ? chance : AI_CHANCE_SOMETIMES;
++        }
++        return chance;
++
++    case AI_DSP:
++        switch (fp->fkind)
++        {
++        case REMIX_TIFA:                /* the suplex takes hold of a shield too */
++            if ((target_fp->status_id >= nFTCommonStatusGuardStart) && (target_fp->status_id <= nFTCommonStatusGuardEnd))
++            {
++                return 1.0F;
++            }
++            return (chance > AI_CHANCE_OFTEN) ? chance : AI_CHANCE_OFTEN;
++
++        case REMIX_BRIAN:
++        case REMIX_SHANTAE:
++        case AI_YOUNG_ZELDA:            /* these only answer an attack */
++            return ((ftRemixAiAddedIsAttacking(target_fp) != FALSE) && !target_fp->is_hitstun) ? AI_CHANCE_SOMETIMES : 0.0F;
++
++        case AI_CLOUD:
++            return (chance > AI_CHANCE_SOMETIMES) ? chance : AI_CHANCE_SOMETIMES;
++        }
++        return chance;
++
++    default:
++        return chance;
++    }
++}
++
++/** Next to somebody: any attack that will about reach, where the common rules would only go past. In the air these are the
++ *  aerials, on the ground what Tifa follows her orb with. */
++static sb32 ftRemixAiAddedAttackNow(FTStruct *fp, FTStruct *target_fp)
++{
++    FTComputerAttack *row = ftRemixAiAddedAttackList(fp->fkind);
++    s32 inputs[16];
++    s32 count = 0;
++    f32 x, y, frames;
++
++    sb32 is_air = (fp->ga != nMPKineticsGround) ? TRUE : FALSE;
++
++    if (is_air != FALSE)
++    {
++        if ((fp->status_id < nFTCommonStatusJumpF) || (fp->status_id > nFTCommonStatusFallAerial) || (fp->computer.objective == nFTComputerObjectiveRecover) || (fp->coll_data.floor_line_id < 0))
++        {
++            return FALSE;
++        }
++        while (row->input_kind != -1)
++        {
++            row++;
++        }
++        row++;
++    }
++    for (; (row->input_kind != -1) && (count < ARRAY_COUNT(inputs)); row++)
++    {
++        if ((row->input_kind == AI_NSP) || (row->input_kind == AI_USP) || (row->input_kind == AI_DSP))
++        {
++            continue;
++        }
++        if ((is_air == FALSE) && (ftRemixAiAddedOrbFinisher(row->input_kind) < 0.1F))
++        {
++            continue;
++        }
++        frames = row->hit_start_frame;
++        x = target_fp->joints[nFTPartsJointTopN]->translate.vec.f.x - fp->joints[nFTPartsJointTopN]->translate.vec.f.x;
++        x = (x + ((target_fp->physics.vel_air.x - fp->physics.vel_air.x) * frames)) * fp->lr;
++        y = ftRemixAiAddedHeightOf(fp, target_fp) - (fp->physics.vel_air.y * frames);
++
++        if ((x > (row->detect_near_x - AI_AERIAL_MARGIN)) && (x < (row->detect_far_x + AI_AERIAL_MARGIN)) &&
++            (y > (row->detect_near_y - target_fp->damage_coll_size.y - AI_AERIAL_MARGIN)) && (y < row->detect_far_y) &&
++            !((is_air != FALSE) && ftRemixAiWeightRulesLandsBeforeMove(row->hit_start_frame, fp->coll_data.floor_dist, fp->physics.vel_air.y, fp->attr->gravity, -fp->attr->tvel_base)))
++        {
++            inputs[count++] = row->input_kind;
++        }
++    }
++    if (count != 0)
++    {
++        fp->computer.input_kind = inputs[syUtilsRandIntRange(count)];
++        ftComputerSetCommandImmediate(fp, fp->computer.input_kind);
++        return TRUE;
++    }
++    return FALSE;
++}
++
++/** The commands that only move or wait. */
++static sb32 ftRemixAiAddedOnlyMoves(FTStruct *fp)
++{
++    static const s32 moves[] =
++    {
++        nFTComputerInputStickN, nFTComputerInputMoveAuto, nFTComputerInputStickTiltAutoX, nFTComputerInputStickNMoveAuto,
++        nFTComputerInputStickTiltAutoXD5, nFTComputerInputStickTiltAutoXD1, FTREMIX_AI_MOVEMENT_INPUT_POINT_STICK
++    };
++    s32 i;
++
++    for (i = 0; i < ARRAY_COUNT(moves); i++)
++    {
++        if (ftRemixAiPostCommandIs(fp, moves[i]) != FALSE)
++        {
++            return TRUE;
++        }
++    }
++    return FALSE;
++}
++
++/** Statuses on the ground out of which she or he can do anything. */
++static sb32 ftRemixAiAddedIsFree(FTStruct *fp)
++{
++    switch (fp->status_id)
++    {
++    case nFTCommonStatusWait:
++    case nFTCommonStatusWalkSlow:
++    case nFTCommonStatusWalkMiddle:
++    case nFTCommonStatusWalkFast:
++    case nFTCommonStatusDash:
++    case nFTCommonStatusRun:
++        return TRUE;
++    default:
++        return FALSE;
++    }
++}
++
++/** Tifa sets her orb first and jumps in after it. */
++static f32 ftRemixAiAddedHopChance(FTStruct *fp, FTStruct *target_fp)
++{
++    if (fp->fkind != REMIX_TIFA)
++    {
++        return 0.12F;
++    }
++    if (ftRemixTifaHasOrb(fp) == FALSE)
++    {
++        return 0.02F;
++    }
++    return (ftRemixAiAddedOrbHolds(fp, target_fp) != FALSE) ? 0.5F : 0.15F;
++}
++
++/** Somebody lies on the floor, or comes down where the orb would wait. */
++static sb32 ftRemixAiAddedOrbOpening(FTStruct *target_fp, f32 x, f32 y)
++{
++    if ((x < 150.0F) || (x > 950.0F))
++    {
++        return FALSE;
++    }
++    if ((target_fp->status_id >= nFTCommonStatusDownBounceD) && (target_fp->status_id <= nFTCommonStatusDownStandU))
++    {
++        return TRUE;
++    }
++    return (target_fp->ga == nMPKineticsAir) && (target_fp->physics.vel_air.y < 0.0F) && (y > 300.0F) && (y < AI_ORB_LANDING);
++}
++
++void ftRemixAiAddedPostProcess(FTStruct *fp)
++{
++    FTRemixAiAddedState *state = &sFTRemixAiAddedStates[fp->player];
++    FTStruct *target_fp;
++    f32 x, y;
++    s32 i;
++
++    if ((ftRemixAiAddedPlays(fp) == FALSE) || (fp->item_gobj != NULL) || (ftRemixAiAddedOnlyMoves(fp) == FALSE))
++    {
++        return;
++    }
++    if ((fp->computer.objective != nFTComputerObjectiveAttack) && (fp->computer.objective != nFTComputerObjectiveWalk))
++    {
++        return;
++    }
++    target_fp = ftRemixAiPostGetTarget(fp);
++
++    if ((target_fp == NULL) || (target_fp->joints[nFTPartsJointTopN] == NULL) || (target_fp->status_id <= nFTCommonStatusRebirthWait))
++    {
++        return;
++    }
++    if (fp->ga != nMPKineticsGround)
++    {
++        x = ABSF(target_fp->joints[nFTPartsJointTopN]->translate.vec.f.x - fp->joints[nFTPartsJointTopN]->translate.vec.f.x);
++        y = ftRemixAiAddedHeightOf(fp, target_fp);
++
++        if ((fp->fkind == REMIX_TIFA) && (state->setup_wait == 0) && (ftRemixTifaHasOrb(fp) == FALSE) && (fp->status_id >= nFTCommonStatusJumpF) && (fp->status_id <= nFTCommonStatusFallAerial) &&
++            (fp->coll_data.floor_line_id >= 0) && (fp->computer.objective != nFTComputerObjectiveRecover) && (x > 150.0F) && (x < 1000.0F) && (y > -600.0F) && (y < 500.0F) && (syUtilsRandFloat() < AI_ORB_AIR_CHANCE))
++        {
++            state->setup_wait = AI_HOP_WAIT;
++            ftComputerSetCommandImmediate(fp, nFTComputerInputStickSmashAutoXButtonB);
++            fp->computer.input_kind = nFTComputerInputStickSmashAutoXButtonB;
++            return;
++        }
++        ftRemixAiAddedAttackNow(fp, target_fp);
++        return;
++    }
++    if (ftRemixAiAddedIsFree(fp) == FALSE)
++    {
++        return;
++    }
++    x = target_fp->joints[nFTPartsJointTopN]->translate.vec.f.x - fp->joints[nFTPartsJointTopN]->translate.vec.f.x;
++    x = ABSF(x);
++    y = ftRemixAiAddedHeightOf(fp, target_fp);
++
++    if ((ftRemixAiAddedOrbHolds(fp, target_fp) != FALSE) && (ftRemixAiAddedAttackNow(fp, target_fp) != FALSE))
++    {
++        return;
++    }
++    if (state->setup_wait == 0)
++    {
++        for (i = 0; i < ARRAY_COUNT(sFTRemixAiSetups); i++)
++        {
++            const FTRemixAiSetup *setup = &sFTRemixAiSetups[i];
++
++            if (setup->fkind != fp->fkind)
++            {
++                continue;
++            }
++            if ((fp->fkind == REMIX_TIFA) && (ftRemixTifaHasOrb(fp) == FALSE) && (ftRemixAiAddedOrbOpening(target_fp, x, y) != FALSE) && (syUtilsRandFloat() < AI_ORB_OPENING_CHANCE))
++            {
++                state->setup_wait = setup->wait;
++                ftComputerSetCommandImmediate(fp, nFTComputerInputStickSmashAutoXButtonB);
++                fp->computer.input_kind = nFTComputerInputStickSmashAutoXButtonB;
++                return;
++            }
++            /* The orb also waits at the edge for somebody who has to come back there. */
++            if ((x < setup->near) || (x > setup->far) || (y > setup->above) || ((y < setup->below) && ((fp->fkind != REMIX_TIFA) || (target_fp->coll_data.floor_line_id >= 0))))
++            {
++                break;
++            }
++            if (((fp->fkind == REMIX_TIFA) && (ftRemixTifaHasOrb(fp) != FALSE)) || (syUtilsRandFloat() >= setup->chance))
++            {
++                break;
++            }
++            state->setup_wait = setup->wait;
++            state->charge_tics = (setup->is_charged != FALSE) ? AI_CHARGE_MAX : 0;
++            ftComputerSetCommandImmediate(fp, nFTComputerInputStickSmashAutoXButtonB);
++            fp->computer.input_kind = nFTComputerInputStickSmashAutoXButtonB;
++            return;
++        }
++    }
++    if ((state->hop_wait == 0) && (x > AI_HOP_NEAR) && (x < AI_HOP_FAR) && (y > -300.0F) && (y < 450.0F) && (target_fp->coll_data.floor_line_id >= 0) && (syUtilsRandFloat() < ftRemixAiAddedHopChance(fp, target_fp)))
++    {
++        state->hop_wait = AI_HOP_WAIT;
++        ftComputerSetCommandImmediate(fp, FTREMIX_AI_MOVEMENT_INPUT_SHORT_HOP_TOWARDS);
++    }
++}
++
++/** In the air, on the way down, with floor below and nobody above: nothing to wait for up there. */
++static sb32 ftRemixAiAddedWantsFastFall(FTStruct *fp)
++{
++    FTStruct *target_fp;
++
++    if ((fp->ga != nMPKineticsAir) || (fp->is_fastfall) || (fp->physics.vel_air.y >= 0.0F) || (fp->coll_data.floor_line_id < 0) || (fp->computer.objective == nFTComputerObjectiveRecover))
++    {
++        return FALSE;
++    }
++    if ((fp->status_id >= nFTCommonStatusAttackAirStart) && (fp->status_id <= nFTCommonStatusAttackAirEnd))
++    {
++        if (gmRemixToggle(fast_fall_aerials) == 0)
++        {
++            return FALSE;
++        }
++    }
++    else if ((fp->status_id < nFTCommonStatusJumpF) || (fp->status_id > nFTCommonStatusFallAerial))
++    {
++        return FALSE;
++    }
++    target_fp = ftRemixAiPostGetTarget(fp);
++
++    return (target_fp == NULL) || (target_fp->joints[nFTPartsJointTopN] == NULL) || (ftRemixAiAddedHeightOf(fp, target_fp) < AI_FALL_ABOVE);
++}
++
++void ftRemixAiAddedInputs(FTStruct *fp)
++{
++    FTRemixAiAddedState *state = &sFTRemixAiAddedStates[fp->player];
++
++    if (ftRemixAiAddedPlays(fp) == FALSE)
++    {
++        return;
++    }
++    if (state->setup_wait != 0)
++    {
++        state->setup_wait--;
++    }
++    if (state->hop_wait != 0)
++    {
++        state->hop_wait--;
++    }
++    if (state->is_stick_down != FALSE)
++    {
++        /* Let go at once, or she or he drops through the platform below. */
++        state->is_stick_down = FALSE;
++        fp->input.cp.stick_range.y = 0;
++    }
++    else if (ftRemixAiAddedWantsFastFall(fp) != FALSE)
++    {
++        state->is_stick_down = TRUE;
++        fp->input.cp.stick_range.y = -80;
++    }
++    if (state->charge_tics != 0)
++    {
++        if (fp->motion_attack_id == nFTMotionAttackIDSpecialN)
++        {
++            state->charge_tics--;
++
++            if (fp->computer.target_dist < AI_CHARGE_NEAR)
++            {
++                state->charge_tics = 0;
++            }
++            else fp->input.cp.button_inputs |= fp->input.button_mask_b;
++        }
++        else if (fp->ga == nMPKineticsAir)
++        {
++            state->charge_tics = 0;     /* hit before it began */
++        }
++    }
++}
++
++#endif
+diff --git a/src/ft/ftremix/ftremixaiadded.h b/src/ft/ftremix/ftremixaiadded.h
+new file mode 100644
+index 0000000..9c5feb8
+--- /dev/null
++++ b/src/ft/ftremix/ftremixaiadded.h
+@@ -0,0 +1,31 @@
++#ifndef _FTREMIXAIADDED_H_
++#define _FTREMIXAIADDED_H_
++
++#if defined(PORT) && defined(REGION_REMIX)
++
++#include <ft/fighter.h>
++#include "ft/ftcomputer.h"
++
++/* How the CPU plays the fighters this port adds. They stand on other fighters' actions, but their moves are their own. */
++
++/** Attack list of an added fighter, NULL for everybody else. */
++extern FTComputerAttack *ftRemixAiAddedAttackList(s32 fkind);
++
++/** Level 10: the chance of one attack that would reach, after the common rules. */
++extern f32 ftRemixAiAddedAttackChance(FTStruct *fp, FTStruct *target_fp, s32 input_kind, f32 chance);
++
++/** Level 10, after a command was chosen: sets up a neutral special or jumps in where the CPU would only walk. */
++extern void ftRemixAiAddedPostProcess(FTStruct *fp);
++
++/** Level 10, every frame after the inputs are written: fast falls, and holds B to charge. */
++extern void ftRemixAiAddedInputs(FTStruct *fp);
++
++/** TRUE while Tifa's orb is out (ftremixtifa.c). */
++extern sb32 ftRemixTifaHasOrb(FTStruct *fp);
++
++/** Where it is; FALSE when there is none. */
++extern sb32 ftRemixTifaOrbPosition(FTStruct *fp, Vec3f *pos);
++
++#endif
++
++#endif
+diff --git a/src/ft/ftremix/ftremixaiaddedlists.h b/src/ft/ftremix/ftremixaiaddedlists.h
+new file mode 100644
+index 0000000..557424f
+--- /dev/null
++++ b/src/ft/ftremix/ftremixaiaddedlists.h
+@@ -0,0 +1,248 @@
++/* Attack lists of the CPUs that play the fighters this port adds. Written by tools/cpu_attack_lists.py from measured hitboxes:
++ * input, first frame, 0, nearest x, farthest x, lowest y, highest y, all from her or his feet. */
++
++static FTComputerAttack sFTRemixAiAddedTIFA[] =
++{
++    { 0x13, 5, 0, 67.0F, 348.0F, 219.0F, 384.0F },   /* jab */
++    { 0x05, 9, 0, 12.0F, 360.0F, 173.0F, 352.0F },   /* ftilt */
++    { 0x17, 6, 0, -41.0F, 402.0F, -189.0F, 211.0F },   /* utilt */
++    { 0x20, 8, 0, -88.0F, 344.0F, -51.0F, 178.0F },   /* dtilt */
++    { 0x15, 16, 0, -68.0F, 427.0F, 134.0F, 413.0F },   /* fsmash */
++    { 0x19, 6, 0, 140.0F, 426.0F, 107.0F, 555.0F },   /* usmash */
++    { 0x46, 10, 0, 140.0F, 426.0F, 107.0F, 555.0F },   /* up smash out of a dash */
++    { 0x19, 11, 0, -31.0F, 354.0F, 447.0F, 867.0F },
++    { 0x22, 8, 0, -25.0F, 401.0F, -90.0F, 177.0F },   /* dsmash */
++    { 0x22, 19, 0, -403.0F, 8.0F, -81.0F, 175.0F },
++    { 0x47, 4, 0, 286.0F, 782.0F, 177.0F, 390.0F },   /* dash attack */
++    { 0x1C, 6, 0, 94.0F, 326.0F, 76.0F, 308.0F },   /* grab */
++    { 0x45, 10, 0, 94.0F, 326.0F, 76.0F, 308.0F },   /* grab out of a dash */
++    { 0x09, 14, 0, 130.0F, 760.0F, 60.0F, 340.0F },   /* nsp */
++    { 0x1B, 9, 0, 20.0F, 540.0F, 60.0F, 400.0F },   /* dsp */
++    { 0x0D, 2, 0, -51.0F, 533.0F, -43.0F, 398.0F },   /* usp */
++    { 0x0D, 7, 0, -211.0F, 539.0F, 51.0F, 869.0F },
++    { -1, 0, 0, 0.0F, 0.0F, 0.0F, 0.0F },
++    { 0x13, 4, 0, -93.0F, 320.0F, 105.0F, 428.0F },   /* nair */
++    { 0x43, 2, 0, -10.0F, 291.0F, 246.0F, 532.0F },   /* fair */
++    { 0x44, 9, 0, -463.0F, 15.0F, 63.0F, 293.0F },   /* bair */
++    { 0x17, 5, 0, -36.0F, 348.0F, 102.0F, 655.0F },   /* uair */
++    { 0x17, 10, 0, -357.0F, 60.0F, 292.0F, 686.0F },
++    { 0x20, 4, 0, -77.0F, 266.0F, -24.0F, 343.0F },   /* dair */
++    { 0x09, 14, 0, 130.0F, 760.0F, 60.0F, 340.0F },   /* ansp */
++    { 0x1B, 9, 0, 20.0F, 540.0F, 60.0F, 400.0F },   /* adsp */
++    { 0x0D, 2, 0, -51.0F, 533.0F, -43.0F, 398.0F },   /* ausp */
++    { 0x0D, 7, 0, -211.0F, 539.0F, 51.0F, 869.0F },
++    { -1, 0, 0, 0.0F, 0.0F, 0.0F, 0.0F },
++};
++
++static FTComputerAttack sFTRemixAiAddedGEX[] =
++{
++    { 0x13, 5, 0, 29.0F, 319.0F, 202.0F, 498.0F },   /* jab */
++    { 0x05, 6, 0, -125.0F, 551.0F, 10.0F, 264.0F },   /* ftilt */
++    { 0x17, 7, 0, -221.0F, 238.0F, 189.0F, 710.0F },   /* utilt */
++    { 0x20, 5, 0, -122.0F, 577.0F, -63.0F, 173.0F },   /* dtilt */
++    { 0x15, 17, 0, -549.0F, 740.0F, -7.0F, 300.0F },   /* fsmash */
++    { 0x19, 6, 0, 98.0F, 451.0F, 35.0F, 559.0F },   /* usmash */
++    { 0x46, 10, 0, 98.0F, 451.0F, 35.0F, 559.0F },   /* up smash out of a dash */
++    { 0x19, 11, 0, -66.0F, 379.0F, 383.0F, 851.0F },
++    { 0x22, 13, 0, -113.0F, 517.0F, -53.0F, 251.0F },   /* dsmash */
++    { 0x22, 18, 0, -515.0F, 18.0F, -53.0F, 226.0F },
++    { 0x47, 6, 0, 237.0F, 822.0F, 0.0F, 252.0F },   /* dash attack */
++    { 0x1C, 6, 0, 73.0F, 433.0F, 1.0F, 361.0F },   /* grab */
++    { 0x45, 10, 0, 73.0F, 433.0F, 1.0F, 361.0F },   /* grab out of a dash */
++    { 0x09, 8, 0, 5.0F, 700.0F, 126.0F, 450.0F },   /* nsp */
++    { 0x09, 13, 0, 842.0F, 1076.0F, 214.0F, 447.0F },
++    { 0x1B, 14, 0, -310.0F, 310.0F, -81.0F, 539.0F },   /* dsp */
++    { 0x0D, 6, 0, -344.0F, 344.0F, -1.0F, 459.0F },   /* usp */
++    { -1, 0, 0, 0.0F, 0.0F, 0.0F, 0.0F },
++    { 0x13, 4, 0, -412.0F, 231.0F, 100.0F, 437.0F },   /* nair */
++    { 0x13, 9, 0, -12.0F, 509.0F, 126.0F, 393.0F },
++    { 0x43, 11, 0, -44.0F, 395.0F, 59.0F, 525.0F },   /* fair */
++    { 0x44, 8, 0, -667.0F, -38.0F, -151.0F, 385.0F },   /* bair */
++    { 0x44, 13, 0, -628.0F, -56.0F, 119.0F, 569.0F },
++    { 0x17, 6, 0, -541.0F, 35.0F, 68.0F, 662.0F },   /* uair */
++    { 0x17, 11, 0, -156.0F, 420.0F, 130.0F, 724.0F },
++    { 0x20, 5, 0, -323.0F, 38.0F, -68.0F, 294.0F },   /* dair */
++    { 0x09, 8, 0, 5.0F, 712.0F, 126.0F, 418.0F },   /* ansp */
++    { 0x09, 13, 0, 851.0F, 1082.0F, 181.0F, 415.0F },
++    { 0x1B, 14, 0, -310.0F, 310.0F, -81.0F, 539.0F },   /* adsp */
++    { 0x0D, 6, 0, -344.0F, 344.0F, -1.0F, 459.0F },   /* ausp */
++    { -1, 0, 0, 0.0F, 0.0F, 0.0F, 0.0F },
++};
++
++static FTComputerAttack sFTRemixAiAddedBRIAN[] =
++{
++    { 0x13, 6, 0, 40.0F, 501.0F, 26.0F, 372.0F },   /* jab */
++    { 0x05, 11, 0, 17.0F, 494.0F, 50.0F, 300.0F },   /* ftilt */
++    { 0x17, 5, 0, -108.0F, 441.0F, 75.0F, 547.0F },   /* utilt */
++    { 0x17, 10, 0, -508.0F, 108.0F, -19.0F, 554.0F },
++    { 0x20, 10, 0, 40.0F, 496.0F, -45.0F, 147.0F },   /* dtilt */
++    { 0x15, 18, 0, 68.0F, 664.0F, 39.0F, 328.0F },   /* fsmash */
++    { 0x19, 13, 0, -64.0F, 266.0F, -17.0F, 857.0F },   /* usmash */
++    { 0x46, 17, 0, -64.0F, 266.0F, -17.0F, 857.0F },   /* up smash out of a dash */
++    { 0x22, 15, 0, -523.0F, 523.0F, 11.0F, 385.0F },   /* dsmash */
++    { 0x47, 8, 0, 394.0F, 1054.0F, 15.0F, 350.0F },   /* dash attack */
++    { 0x1C, 6, 0, 72.0F, 390.0F, 126.0F, 444.0F },   /* grab */
++    { 0x45, 10, 0, 72.0F, 390.0F, 126.0F, 444.0F },   /* grab out of a dash */
++    { 0x09, 24, 0, 389.0F, 1340.0F, 92.0F, 247.0F },   /* nsp */
++    { 0x1B, 5, 0, -150.0F, 450.0F, -50.0F, 450.0F },   /* answers an attack */
++    { 0x0D, 12, 0, -171.0F, 172.0F, -46.0F, 289.0F },   /* usp */
++    { -1, 0, 0, 0.0F, 0.0F, 0.0F, 0.0F },
++    { 0x13, 5, 0, -166.0F, 233.0F, -88.0F, 202.0F },   /* nair */
++    { 0x43, 9, 0, 19.0F, 536.0F, 56.0F, 294.0F },   /* fair */
++    { 0x44, 11, 0, -578.0F, -1.0F, -6.0F, 330.0F },   /* bair */
++    { 0x17, 5, 0, -110.0F, 422.0F, 26.0F, 572.0F },   /* uair */
++    { 0x17, 10, 0, -455.0F, 110.0F, 33.0F, 595.0F },
++    { 0x20, 12, 0, -242.0F, 133.0F, -310.0F, 114.0F },   /* dair */
++    { 0x09, 24, 0, 389.0F, 1358.0F, 54.0F, 231.0F },   /* ansp */
++    { 0x1B, 5, 0, -150.0F, 450.0F, -50.0F, 450.0F },   /* answers an attack */
++    { 0x0D, 12, 0, -171.0F, 172.0F, -46.0F, 289.0F },   /* ausp */
++    { -1, 0, 0, 0.0F, 0.0F, 0.0F, 0.0F },
++};
++
++static FTComputerAttack sFTRemixAiAddedSHANTAE[] =
++{
++    { 0x13, 4, 0, -35.0F, 670.0F, 120.0F, 646.0F },   /* jab */
++    { 0x05, 13, 0, 27.0F, 525.0F, 27.0F, 371.0F },   /* ftilt */
++    { 0x17, 6, 0, -99.0F, 483.0F, 28.0F, 796.0F },   /* utilt */
++    { 0x17, 11, 0, -582.0F, 25.0F, 175.0F, 809.0F },
++    { 0x20, 5, 0, 42.0F, 690.0F, -113.0F, 314.0F },   /* dtilt */
++    { 0x15, 20, 0, 128.0F, 1076.0F, 65.0F, 441.0F },   /* fsmash */
++    { 0x19, 5, 0, -62.0F, 365.0F, -91.0F, 598.0F },   /* usmash */
++    { 0x46, 9, 0, -62.0F, 365.0F, -91.0F, 598.0F },   /* up smash out of a dash */
++    { 0x22, 5, 0, -387.0F, 387.0F, -44.0F, 238.0F },   /* dsmash */
++    { 0x47, 6, 0, 514.0F, 1099.0F, 0.0F, 551.0F },   /* dash attack */
++    { 0x1C, 6, 0, -6.0F, 398.0F, 95.0F, 499.0F },   /* grab */
++    { 0x45, 10, 0, -6.0F, 398.0F, 95.0F, 499.0F },   /* grab out of a dash */
++    { 0x09, 33, 0, 422.0F, 1500.0F, 192.0F, 352.0F },   /* nsp */
++    { 0x1B, 5, 0, -150.0F, 450.0F, -50.0F, 450.0F },   /* answers an attack */
++    { -1, 0, 0, 0.0F, 0.0F, 0.0F, 0.0F },
++    { 0x13, 3, 0, -261.0F, 249.0F, -91.0F, 395.0F },   /* nair */
++    { 0x43, 8, 0, -35.0F, 670.0F, -36.0F, 490.0F },   /* fair */
++    { 0x44, 5, 0, -466.0F, 36.0F, -55.0F, 321.0F },   /* bair */
++    { 0x17, 10, 0, -491.0F, 59.0F, 101.0F, 603.0F },   /* uair */
++    { 0x17, 18, 0, -377.0F, 217.0F, 196.0F, 689.0F },
++    { 0x20, 10, 0, -188.0F, 188.0F, -228.0F, 228.0F },   /* dair */
++    { 0x09, 33, 0, 422.0F, 1500.0F, 197.0F, 375.0F },   /* ansp */
++    { 0x1B, 5, 0, -150.0F, 450.0F, -50.0F, 450.0F },   /* answers an attack */
++    { -1, 0, 0, 0.0F, 0.0F, 0.0F, 0.0F },
++};
++
++static FTComputerAttack sFTRemixAiAddedPICHU[] =
++{
++    { 0x13, 2, 0, -2.0F, 354.0F, -88.0F, 203.0F },   /* jab */
++    { 0x05, 5, 0, -16.0F, 380.0F, -34.0F, 303.0F },   /* ftilt */
++    { 0x17, 5, 0, -297.0F, 78.0F, 17.0F, 415.0F },   /* utilt */
++    { 0x17, 10, 0, -182.0F, 302.0F, 73.0F, 509.0F },
++    { 0x20, 6, 0, -22.0F, 359.0F, -93.0F, 194.0F },   /* dtilt */
++    { 0x15, 21, 0, 10.0F, 647.0F, -95.0F, 225.0F },   /* fsmash */
++    { 0x19, 10, 0, -41.0F, 341.0F, -23.0F, 470.0F },   /* usmash */
++    { 0x46, 14, 0, -41.0F, 341.0F, -23.0F, 470.0F },   /* up smash out of a dash */
++    { 0x19, 15, 0, -351.0F, 118.0F, 120.0F, 560.0F },
++    { 0x22, 10, 0, -51.0F, 342.0F, -89.0F, 227.0F },   /* dsmash */
++    { 0x22, 25, 0, -368.0F, 47.0F, -93.0F, 268.0F },
++    { 0x47, 4, 0, 146.0F, 642.0F, 31.0F, 330.0F },   /* dash attack */
++    { 0x1C, 6, 0, 69.0F, 359.0F, 10.0F, 300.0F },   /* grab */
++    { 0x45, 10, 0, 69.0F, 359.0F, 10.0F, 300.0F },   /* grab out of a dash */
++    { 0x09, 29, 0, 386.0F, 1431.0F, 0.0F, 200.0F },   /* nsp */
++    { 0x1B, 62, 0, -190.0F, 190.0F, 900.0F, 4500.0F },   /* dsp */
++    { -1, 0, 0, 0.0F, 0.0F, 0.0F, 0.0F },
++    { 0x13, 3, 0, -191.0F, 253.0F, -211.0F, 220.0F },   /* nair */
++    { 0x13, 8, 0, -295.0F, 186.0F, -182.0F, 341.0F },
++    { 0x43, 7, 0, -214.0F, 376.0F, -39.0F, 369.0F },   /* fair */
++    { 0x44, 3, 0, -242.0F, 242.0F, -157.0F, 346.0F },   /* bair */
++    { 0x17, 3, 0, -407.0F, 116.0F, 18.0F, 543.0F },   /* uair */
++    { 0x17, 8, 0, -14.0F, 389.0F, -64.0F, 410.0F },
++    { 0x20, 8, 0, -172.0F, 175.0F, -234.0F, 223.0F },   /* dair */
++    { 0x09, 29, 0, 275.0F, 812.0F, -49.0F, 187.0F },   /* ansp */
++    { 0x1B, 64, 0, -190.0F, 190.0F, 900.0F, 4500.0F },   /* adsp */
++    { -1, 0, 0, 0.0F, 0.0F, 0.0F, 0.0F },
++};
++
++static FTComputerAttack sFTRemixAiAddedYZELDA[] =
++{
++    { 0x13, 9, 0, 17.0F, 442.0F, 107.0F, 443.0F },   /* jab */
++    { 0x05, 11, 0, 65.0F, 440.0F, 128.0F, 330.0F },   /* ftilt */
++    { 0x17, 7, 0, 39.0F, 326.0F, 54.0F, 389.0F },   /* utilt */
++    { 0x17, 12, 0, -34.0F, 315.0F, 194.0F, 550.0F },
++    { 0x20, 11, 0, -7.0F, 422.0F, -75.0F, 243.0F },   /* dtilt */
++    { 0x15, 15, 0, 114.0F, 520.0F, 96.0F, 352.0F },   /* fsmash */
++    { 0x19, 8, 0, -121.0F, 252.0F, 177.0F, 570.0F },   /* usmash */
++    { 0x46, 12, 0, -121.0F, 252.0F, 177.0F, 570.0F },   /* up smash out of a dash */
++    { 0x19, 13, 0, -319.0F, 56.0F, 31.0F, 519.0F },
++    { 0x22, 11, 0, -321.0F, 320.0F, -62.0F, 194.0F },   /* dsmash */
++    { 0x47, 8, 0, 342.0F, 1002.0F, 0.0F, 362.0F },   /* dash attack */
++    { 0x1C, 6, 0, 69.0F, 353.0F, 134.0F, 418.0F },   /* grab */
++    { 0x45, 10, 0, 69.0F, 353.0F, 134.0F, 418.0F },   /* grab out of a dash */
++    { 0x09, 29, 0, 67.0F, 827.0F, 379.0F, 532.0F },   /* nsp */
++    { 0x1B, 5, 0, -150.0F, 450.0F, -50.0F, 450.0F },   /* answers an attack */
++    { -1, 0, 0, 0.0F, 0.0F, 0.0F, 0.0F },
++    { 0x13, 3, 0, -185.0F, 185.0F, -51.0F, 502.0F },   /* nair */
++    { 0x43, 7, 0, 9.0F, 444.0F, 92.0F, 342.0F },   /* fair */
++    { 0x44, 5, 0, -428.0F, -11.0F, 53.0F, 305.0F },   /* bair */
++    { 0x17, 13, 0, -150.0F, 150.0F, 418.0F, 837.0F },   /* uair */
++    { 0x20, 10, 0, -126.0F, 223.0F, -288.0F, 242.0F },   /* dair */
++    { 0x09, 29, 0, 67.0F, 827.0F, 408.0F, 583.0F },   /* ansp */
++    { 0x1B, 5, 0, -150.0F, 450.0F, -50.0F, 450.0F },   /* answers an attack */
++    { -1, 0, 0, 0.0F, 0.0F, 0.0F, 0.0F },
++};
++
++static FTComputerAttack sFTRemixAiAddedGILBERT[] =
++{
++    { 0x13, 5, 0, -24.0F, 432.0F, 154.0F, 425.0F },   /* jab */
++    { 0x05, 10, 0, 235.0F, 758.0F, 142.0F, 443.0F },   /* ftilt */
++    { 0x17, 8, 0, -343.0F, 55.0F, 279.0F, 636.0F },   /* utilt */
++    { 0x17, 16, 0, -294.0F, 192.0F, 344.0F, 789.0F },
++    { 0x20, 8, 0, -129.0F, 453.0F, -81.0F, 225.0F },   /* dtilt */
++    { 0x15, 16, 0, -91.0F, 562.0F, 144.0F, 510.0F },   /* fsmash */
++    { 0x19, 7, 0, -281.0F, 177.0F, 346.0F, 925.0F },   /* usmash */
++    { 0x46, 11, 0, -281.0F, 177.0F, 346.0F, 925.0F },   /* up smash out of a dash */
++    { 0x22, 18, 0, -424.0F, 424.0F, -20.0F, 340.0F },   /* dsmash */
++    { 0x47, 6, 0, 101.0F, 686.0F, 110.0F, 330.0F },   /* dash attack */
++    { 0x1C, 6, 0, 105.0F, 405.0F, 84.0F, 384.0F },   /* grab */
++    { 0x45, 10, 0, 105.0F, 405.0F, 84.0F, 384.0F },   /* grab out of a dash */
++    { 0x09, 32, 0, 1116.0F, 1500.0F, 227.0F, 477.0F },   /* nsp */
++    { 0x0D, 6, 0, -226.0F, 226.0F, -16.0F, 318.0F },   /* usp */
++    { -1, 0, 0, 0.0F, 0.0F, 0.0F, 0.0F },
++    { 0x13, 3, 0, -156.0F, 249.0F, 111.0F, 504.0F },   /* nair */
++    { 0x43, 8, 0, -341.0F, 295.0F, 155.0F, 607.0F },   /* fair */
++    { 0x43, 13, 0, -40.0F, 505.0F, -100.0F, 454.0F },
++    { 0x44, 10, 0, -732.0F, 119.0F, -23.0F, 394.0F },   /* bair */
++    { 0x17, 5, 0, -60.0F, 481.0F, 76.0F, 846.0F },   /* uair */
++    { 0x17, 10, 0, -490.0F, 85.0F, 343.0F, 888.0F },
++    { 0x20, 8, 0, -181.0F, 221.0F, -197.0F, 208.0F },   /* dair */
++    { 0x09, 32, 0, 1042.0F, 1500.0F, 196.0F, 486.0F },   /* ansp */
++    { 0x0D, 16, 0, -123.0F, 325.0F, 128.0F, 747.0F },   /* ausp */
++    { -1, 0, 0, 0.0F, 0.0F, 0.0F, 0.0F },
++};
++
++static FTComputerAttack sFTRemixAiAddedCLOUD[] =
++{
++    { 0x13, 4, 0, 68.0F, 530.0F, 185.0F, 465.0F },   /* jab */
++    { 0x05, 9, 0, 80.0F, 606.0F, 67.0F, 450.0F },   /* ftilt */
++    { 0x17, 6, 0, -429.0F, 310.0F, 217.0F, 847.0F },   /* utilt */
++    { 0x20, 7, 0, -54.0F, 412.0F, 56.0F, 256.0F },   /* dtilt */
++    { 0x15, 19, 0, 70.0F, 632.0F, 96.0F, 476.0F },   /* fsmash */
++    { 0x19, 12, 0, -25.0F, 600.0F, -42.0F, 801.0F },   /* usmash */
++    { 0x46, 16, 0, -25.0F, 600.0F, -42.0F, 801.0F },   /* up smash out of a dash */
++    { 0x22, 8, 0, 205.0F, 660.0F, 62.0F, 302.0F },   /* dsmash */
++    { 0x22, 21, 0, -712.0F, -140.0F, 65.0F, 325.0F },
++    { 0x47, 8, 0, 239.0F, 899.0F, 0.0F, 630.0F },   /* dash attack */
++    { 0x1C, 9, 0, 38.0F, 318.0F, 74.0F, 354.0F },   /* grab */
++    { 0x45, 13, 0, 38.0F, 318.0F, 74.0F, 354.0F },   /* grab out of a dash */
++    { 0x09, 26, 0, 586.0F, 1498.0F, 20.0F, 380.0F },   /* nsp */
++    { 0x1B, 10, 0, 94.0F, 660.0F, 55.0F, 647.0F },   /* dsp */
++    { 0x0D, 7, 0, -12.0F, 610.0F, -29.0F, 274.0F },   /* usp */
++    { 0x0D, 12, 0, -105.0F, 536.0F, 376.0F, 791.0F },
++    { -1, 0, 0, 0.0F, 0.0F, 0.0F, 0.0F },
++    { 0x13, 5, 0, -439.0F, 174.0F, 184.0F, 681.0F },   /* nair */
++    { 0x13, 10, 0, -133.0F, 356.0F, 59.0F, 691.0F },
++    { 0x43, 18, 0, 150.0F, 630.0F, -110.0F, 760.0F },   /* fair */
++    { 0x44, 11, 0, -642.0F, -60.0F, 34.0F, 700.0F },   /* bair */
++    { 0x17, 8, 0, -270.0F, 399.0F, 432.0F, 909.0F },   /* uair */
++    { 0x20, 11, 0, -271.0F, 85.0F, -357.0F, 100.0F },   /* dair */
++    { 0x09, 26, 0, 586.0F, 1498.0F, 102.0F, 491.0F },   /* ansp */
++    { 0x1B, 10, 0, 94.0F, 660.0F, 55.0F, 647.0F },   /* adsp */
++    { 0x0D, 7, 0, -12.0F, 610.0F, -29.0F, 274.0F },   /* ausp */
++    { 0x0D, 12, 0, -105.0F, 536.0F, 376.0F, 791.0F },
++    { -1, 0, 0, 0.0F, 0.0F, 0.0F, 0.0F },
++};
 diff --git a/src/ft/ftremix/ftremixailongrange.c b/src/ft/ftremix/ftremixailongrange.c
 index d08e198..d6117c9 100644
 --- a/src/ft/ftremix/ftremixailongrange.c
@@ -3097,6 +3915,26 @@ index 0a6f9e1..447ff20 100644
  #define FTREMIX_AI_LONG_RANGE_NWARIO 0x4D
  #define FTREMIX_AI_LONG_RANGE_NCRASH 0x60
  
+diff --git a/src/ft/ftremix/ftremixaipostprocess.c b/src/ft/ftremix/ftremixaipostprocess.c
+index 6f75caf..b4f4624 100644
+--- a/src/ft/ftremix/ftremixaipostprocess.c
++++ b/src/ft/ftremix/ftremixaipostprocess.c
+@@ -6,6 +6,7 @@
+ #include <sys/taskman.h>
+ #include "ft/ftcomputer.h"
+ #include "ft/ftremix/ftremixailv10rules.h"
++#include "ft/ftremix/ftremixaiadded.h"
+ #include "ft/ftremix/ftremixaipostcommon.h"
+ #include "ft/ftremix/ftremixaipostedge.h"
+ #include "ft/ftremix/ftremixaipostinput.h"
+@@ -234,6 +235,7 @@ void ftRemixAiPostProcess(FTStruct *fp)
+         ftRemixAiLv10CustomUsp(fp);
+     }
+     ftRemixAiPostProcessTableEntry(fp);
++    ftRemixAiAddedPostProcess(fp);
+ }
+ 
+ #endif
 diff --git a/src/ft/ftremix/ftremixairecoverylogic.c b/src/ft/ftremix/ftremixairecoverylogic.c
 index a1026c3..83fb13e 100644
 --- a/src/ft/ftremix/ftremixairecoverylogic.c
@@ -3138,11 +3976,45 @@ index db4d8fd..f769981 100644
      {
          return FALSE;
      }
+diff --git a/src/ft/ftremix/ftremixaitables.c b/src/ft/ftremix/ftremixaitables.c
+index b1847c2..77bb189 100644
+--- a/src/ft/ftremix/ftremixaitables.c
++++ b/src/ft/ftremix/ftremixaitables.c
+@@ -7,6 +7,7 @@
+ #include <stdlib.h>
+ #include <port_log.h>
+ #include <ft/fighter.h>
++#include "ft/ftremix/ftremixaiadded.h"
+ #include "ft/ftremix/ftremixaicommands.h"
+ #include "ft/ftremix/ftremixaitables.h"
+ #include "ft/ftremix/ftremixaitablesrules.h"
+@@ -173,8 +174,12 @@ static FTComputerAttack *ftRemixAiGetLv10List(s32 fkind)
+ 
+ FTComputerAttack *ftRemixAiGetAttackList(s32 fkind, s32 level)
+ {
+-    FTComputerAttack *lv10_list;
++    FTComputerAttack *lv10_list = ftRemixAiAddedAttackList(fkind);
+ 
++    if (lv10_list != NULL)
++    {
++        return lv10_list;
++    }
+     if (ftRemixAiTablesRulesIsTableIndex(fkind) == FALSE)
+     {
+         return NULL;
 diff --git a/src/ft/ftremix/ftremixaiweight.c b/src/ft/ftremix/ftremixaiweight.c
-index ffdfe16..6d09cdd 100644
+index ffdfe16..0d8ef00 100644
 --- a/src/ft/ftremix/ftremixaiweight.c
 +++ b/src/ft/ftremix/ftremixaiweight.c
-@@ -146,6 +146,10 @@ static f32 ftRemixAiWeightShieldChanceFor(FTStruct *target_fp, s32 input_kind, f
+@@ -11,6 +11,7 @@
+ #include "remix/remix_ram_image.h"
+ #include "remix/remix_roster_data.h"
+ #include "remix/remix_symbols.h"
++#include "ft/ftremix/ftremixaiadded.h"
+ #include "ft/ftremix/ftremixaiweight.h"
+ #include "ft/ftremix/ftremixaiweightrules.h"
+ #include "ft/ftremix/ftremixfields.h"
+@@ -146,6 +147,10 @@ static f32 ftRemixAiWeightShieldChanceFor(FTStruct *target_fp, s32 input_kind, f
   */
  static s32 ftRemixAiWeightGetCustomKind(s32 fkind)
  {
@@ -3153,6 +4025,17 @@ index ffdfe16..6d09cdd 100644
      if (remix_ram_image_read_word(REMIX_SYM_Character__cpu_attack_weight__table +
                                    (fkind * FTREMIX_AI_WEIGHT_TABLE_ENTRY_BYTES)) == 0)
      {
+@@ -209,6 +214,10 @@ f32 ftRemixAiWeightAttackOption(FTStruct *this_fp, FTStruct *target_fp, FTComput
+     chance = ftRemixAiWeightComboChanceFor(target_fp, hit_frame, chance);
+     chance = ftRemixAiWeightSlowMoveChanceFor(target_fp, hit_frame, chance);
+     chance = ftRemixAiWeightShieldChanceFor(target_fp, comattack->input_kind, chance);
++    if (ftRemixAiAddedAttackList(this_fp->fkind) != NULL)
++    {
++        return ftRemixAiAddedAttackChance(this_fp, target_fp, comattack->input_kind, chance);
++    }
+     chance = ftRemixAiWeightCustomChanceFor(this_fp, target_fp, comattack->input_kind, chance);
+     return chance;
+ }
 diff --git a/src/ft/ftremix/ftremixcapturecargorules.c b/src/ft/ftremix/ftremixcapturecargorules.c
 index 55ded77..114e42d 100644
 --- a/src/ft/ftremix/ftremixcapturecargorules.c
@@ -5114,15 +5997,15 @@ index 0000000..e44d9ad
 +#endif
 diff --git a/src/ft/ftremix/shantae/ftremixshantae.c b/src/ft/ftremix/shantae/ftremixshantae.c
 new file mode 100644
-index 0000000..3e265c6
+index 0000000..a1199ea
 --- /dev/null
 +++ b/src/ft/ftremix/shantae/ftremixshantae.c
-@@ -0,0 +1,642 @@
+@@ -0,0 +1,768 @@
 +/**
 + * Shantae's specials, down air and entrance, on Captain Falcon's actions (tools/install_shantae.py puts her motions in Falcon's
 + * places). The numbers are the ones of the Melee mod she comes from, in this game's sizes.
 + *
-+ * Neutral special throws a fireball, and lets her hover in the air. Up special is a cannon that shoots at the ground three times and
++ * Neutral special spits a fireball that flies through walls: the longer B is held, the bigger it gets and the harder it hits. Up special is a cannon that shoots at the ground three times and
 + * lifts her with each shot. Down special is a spin that answers a hit with two storm clouds. Her down air is a sword to bounce on.
 + */
 +
@@ -5162,6 +6045,14 @@ index 0000000..3e265c6
 +#define SHANTAE_FIRE_UP 272.0F
 +#define SHANTAE_FIRE_VEL 80.0F
 +#define SHANTAE_FIRE_TICS 28
++#define SHANTAE_FIRE_RADIUS 72.0F
++#define SHANTAE_FIRE_HOLD_FRAME 14.0F   /* she waits here while B is held; the shout is on the next one */
++#define SHANTAE_FIRE_HOLD_TICS 60       /* full size: it goes off by itself */
++/* What a full charge adds to the attributes of install_shantae.py */
++#define SHANTAE_FIRE_FULL_SIZE 1.6F
++#define SHANTAE_FIRE_FULL_DAMAGE 13.0F
++#define SHANTAE_FIRE_FULL_KNOCKBACK 35.0F
++#define SHANTAE_FIRE_FULL_GROWTH 15.0F
 +
 +#define SHANTAE_CANNON_START_VEL 85.0F
 +#define SHANTAE_CANNON_VEL 44.0F
@@ -5195,6 +6086,10 @@ index 0000000..3e265c6
 +/* Set by a hit on her counter, gone with the action. */
 +static sb32 sFTRemixShantaeIsStruck[GMCOMMON_PLAYERS_MAX];
 +static s32 sFTRemixShantaeStruckLR[GMCOMMON_PLAYERS_MAX];
++
++/* Tics B was held for the fireball, and whether it is already burning in front of her. */
++static s32 sFTRemixShantaeCharge[GMCOMMON_PLAYERS_MAX];
++static sb32 sFTRemixShantaeIsBallOut[GMCOMMON_PLAYERS_MAX];
 +
 +/** What she holds, or is: used by the display code. */
 +s32 ftRemixShantaeGetProp(GObj *fighter_gobj)
@@ -5254,10 +6149,78 @@ index 0000000..3e265c6
 +    return TRUE;
 +}
 +
++static void ftRemixShantaeFireSetScale(GObj *weapon_gobj, f32 scale, s32 lr)
++{
++    DObj *dobj = DObjGetStruct(weapon_gobj);
++
++    dobj->scale.vec.f.x = scale * lr;
++    dobj->scale.vec.f.y = dobj->scale.vec.f.z = scale;
++}
++
++/** The fireball in front of her, `scale` times its size. */
++static void ftRemixShantaeFireSetPosition(FTStruct *fp, Vec3f *pos, f32 scale)
++{
++    *pos = fp->joints[nFTPartsJointTopN]->translate.vec.f;
++    pos->x += (SHANTAE_FIRE_AHEAD + (SHANTAE_FIRE_RADIUS * (scale - 1.0F))) * fp->lr;
++    pos->y += SHANTAE_FIRE_UP;
++    pos->z = 0.0F;
++}
++
++/** Lets it fly, as strong as it was charged. */
++static void ftRemixShantaeFireRelease(GObj *weapon_gobj, FTStruct *fp)
++{
++    WPStruct *wp = wpGetStruct(weapon_gobj);
++    f32 charge = (f32)sFTRemixShantaeCharge[fp->player] / SHANTAE_FIRE_HOLD_TICS;
++    f32 scale = 1.0F + (SHANTAE_FIRE_FULL_SIZE * charge);
++
++    ftRemixShantaeFireSetPosition(fp, &DObjGetStruct(weapon_gobj)->translate.vec.f, scale);
++    ftRemixShantaeFireSetScale(weapon_gobj, scale, fp->lr);
++    wp->weapon_vars.charge_shot.is_release = TRUE;
++    wp->lr = fp->lr;
++    wp->lifetime = SHANTAE_FIRE_TICS;
++    wp->physics.vel_air.x = SHANTAE_FIRE_VEL * fp->lr;
++    wp->attack_coll.size *= scale;
++    wp->attack_coll.damage += (s32)(SHANTAE_FIRE_FULL_DAMAGE * charge);
++    wp->attack_coll.knockback_base += (u32)(SHANTAE_FIRE_FULL_KNOCKBACK * charge);
++    wp->attack_coll.knockback_scale += (u32)(SHANTAE_FIRE_FULL_GROWTH * charge);
++    wp->attack_coll.attack_state = nGMAttackStateNew;
++    wpProcessUpdateHitPositions(weapon_gobj);
++}
++
++/** Burning in front of her while B is held: harmless, and out when anything interrupts her. */
++static sb32 ftRemixShantaeFireProcHeld(GObj *weapon_gobj)
++{
++    WPStruct *wp = wpGetStruct(weapon_gobj);
++    FTStruct *fp = (wp->owner_gobj != NULL) ? ftGetStruct(wp->owner_gobj) : NULL;
++    f32 scale, grown;
++
++    if ((fp == NULL) || (fp->fkind != REMIX_SHANTAE) || ((fp->status_id != nFTCaptainStatusSpecialN) && (fp->status_id != nFTCaptainStatusSpecialAirN)))
++    {
++        return TRUE;
++    }
++    if (fp->motion_vars.flags.flag2 != 0)
++    {
++        ftRemixShantaeFireRelease(weapon_gobj, fp);
++        return FALSE;
++    }
++    wp->lifetime++;
++    scale = 1.0F + ((SHANTAE_FIRE_FULL_SIZE * sFTRemixShantaeCharge[fp->player]) / SHANTAE_FIRE_HOLD_TICS);
++    grown = 0.3F + (0.14F * wp->lifetime);
++    scale = MIN(scale, grown) * (((wp->lifetime % 4) < 2) ? 1.0F : 0.94F);
++    ftRemixShantaeFireSetPosition(fp, &DObjGetStruct(weapon_gobj)->translate.vec.f, scale);
++    ftRemixShantaeFireSetScale(weapon_gobj, scale, fp->lr);
++
++    return FALSE;
++}
++
 +static sb32 ftRemixShantaeFireProcUpdate(GObj *weapon_gobj)
 +{
 +    WPStruct *wp = wpGetStruct(weapon_gobj);
 +
++    if (wp->weapon_vars.charge_shot.is_release == FALSE)
++    {
++        return ftRemixShantaeFireProcHeld(weapon_gobj);
++    }
 +    if (--wp->lifetime <= 0)
 +    {
 +        return ftRemixShantaeFireProcVanish(weapon_gobj);
@@ -5293,12 +6256,13 @@ index 0000000..3e265c6
 +
 +    wp->lifetime = SHANTAE_BALL_TICS;
 +    wpMainReflectorSetLR(wp, ftGetStruct(wp->owner_gobj));
-+    DObjGetStruct(weapon_gobj)->scale.vec.f.x = (wp->physics.vel_air.x < 0.0F) ? -1.0F : 1.0F;
++    DObjGetStruct(weapon_gobj)->scale.vec.f.x = ABSF(DObjGetStruct(weapon_gobj)->scale.vec.f.x) * ((wp->physics.vel_air.x < 0.0F) ? -1.0F : 1.0F);
 +
 +    return FALSE;
 +}
 +
-+static void ftRemixShantaeMakeShot(GObj *fighter_gobj, sb32 is_ball)
++/** A cannonball, or the fireball, which burns in front of her until flag2 is set. */
++static sb32 ftRemixShantaeMakeShot(GObj *fighter_gobj, sb32 is_ball)
 +{
 +    FTStruct *fp = ftGetStruct(fighter_gobj);
 +    Vec3f pos = fp->joints[nFTPartsJointTopN]->translate.vec.f;
@@ -5309,7 +6273,7 @@ index 0000000..3e265c6
 +    if ((fp->data->p_file_special4 == NULL) || (*fp->data->p_file_special4 == NULL))
 +    {
 +        port_log("Shantae: the file of her shots is not loaded\n");
-+        return;
++        return FALSE;
 +    }
 +    memset(&desc, 0, sizeof(desc));
 +    desc.kind = nWPKindFireball;
@@ -5317,35 +6281,43 @@ index 0000000..3e265c6
 +    desc.o_attributes = (is_ball != FALSE) ? SHANTAE_SHOT_BALL : SHANTAE_SHOT_FIRE;
 +    desc.transform_types.tk1 = 0x1C;
 +    desc.proc_update = (is_ball != FALSE) ? ftRemixShantaeBallProcUpdate : ftRemixShantaeFireProcUpdate;
-+    desc.proc_map = ftRemixShantaeShotProcMap;
++    desc.proc_map = (is_ball != FALSE) ? ftRemixShantaeShotProcMap : NULL;      /* walls do not stop her fire */
 +    desc.proc_hit = desc.proc_shield = desc.proc_setoff = desc.proc_absorb = (is_ball != FALSE) ? ftRemixShantaeShotProcVanish : ftRemixShantaeFireProcVanish;
 +    desc.proc_reflector = ftRemixShantaeShotProcReflector;
 +
 +    if (is_ball == FALSE)
 +    {
-+        pos.x += SHANTAE_FIRE_AHEAD * fp->lr;
-+        pos.y += SHANTAE_FIRE_UP;
++        ftRemixShantaeFireSetPosition(fp, &pos, 1.0F);
 +    }
 +    pos.z = 0.0F;
-+    weapon_gobj = wpManagerMakeWeapon(fighter_gobj, &desc, &pos, (is_ball != FALSE) ? WEAPON_FLAG_PARENT_FIGHTER : (WEAPON_FLAG_COLLPROJECT | WEAPON_FLAG_PARENT_FIGHTER));
++    weapon_gobj = wpManagerMakeWeapon(fighter_gobj, &desc, &pos, WEAPON_FLAG_PARENT_FIGHTER);
 +
 +    if (weapon_gobj == NULL)
 +    {
-+        return;
++        return FALSE;
 +    }
 +    wp = wpGetStruct(weapon_gobj);
-+    wp->lifetime = (is_ball != FALSE) ? SHANTAE_BALL_TICS : SHANTAE_FIRE_TICS;
-+    wp->physics.vel_air.x = (is_ball != FALSE) ? 0.0F : SHANTAE_FIRE_VEL * fp->lr;
-+    wp->physics.vel_air.y = (is_ball != FALSE) ? SHANTAE_BALL_VEL : 0.0F;
-+    wp->physics.vel_air.z = 0.0F;
-+    DObjGetStruct(weapon_gobj)->scale.vec.f.x = (is_ball != FALSE) ? 1.0F : (f32)fp->lr;
 +
 +    if (is_ball != FALSE)
 +    {
++        wp->lifetime = SHANTAE_BALL_TICS;
++        wp->physics.vel_air.y = SHANTAE_BALL_VEL;
 +        pos.y -= 60.0F;
 +        efManagerDustExpandLargeMakeEffect(&pos);
 +    }
-+    else func_800269C0_275C0(nSYAudioFGMFireShoot1);
++    else
++    {
++        wp->lifetime = 0;
++        wp->weapon_vars.charge_shot.is_release = FALSE;
++        wp->attack_coll.attack_state = nGMAttackStateOff;
++        ftRemixShantaeFireSetScale(weapon_gobj, 0.3F, fp->lr);
++
++        if (fp->motion_vars.flags.flag2 != 0)
++        {
++            ftRemixShantaeFireRelease(weapon_gobj, fp);
++        }
++    }
++    return TRUE;
 +}
 +
 +/* The specials go on when she walks off an edge or lands. */
@@ -5353,9 +6325,10 @@ index 0000000..3e265c6
 +static void ftRemixShantaeSwitchStatus(GObj *fighter_gobj, s32 status_id)
 +{
 +    FTStruct *fp = ftGetStruct(fighter_gobj);
-+    u32 flag2 = fp->motion_vars.flags.flag2;
++    u32 flag1 = fp->motion_vars.flags.flag1, flag2 = fp->motion_vars.flags.flag2;
 +
 +    ftMainSetStatus(fighter_gobj, status_id, fighter_gobj->anim_frame, 1.0F, FTSTATUS_PRESERVE_COLANIM | FTSTATUS_PRESERVE_HIT);
++    fp->motion_vars.flags.flag1 = flag1;
 +    fp->motion_vars.flags.flag2 = flag2;
 +}
 +
@@ -5417,16 +6390,42 @@ index 0000000..3e265c6
 +static void ftRemixShantaeNSPProcUpdate(GObj *fighter_gobj)
 +{
 +    FTStruct *fp = ftGetStruct(fighter_gobj);
++    s32 *charge = &sFTRemixShantaeCharge[fp->player];
++    sb32 is_held = FALSE;
 +
 +    if (fighter_gobj->anim_frame <= 0.0F)
 +    {
 +        mpCommonSetFighterWaitOrFall(fighter_gobj);
 +        return;
 +    }
++    /* flag1: she let go. Landing or walking off an edge meanwhile goes on with the same charge. */
++    if ((fp->motion_vars.flags.flag1 == 0) && (fighter_gobj->anim_frame >= SHANTAE_FIRE_HOLD_FRAME))
++    {
++        is_held = ((fp->input.pl.button_hold & B_BUTTON) && (*charge < SHANTAE_FIRE_HOLD_TICS)) ? TRUE : FALSE;
++
++        if (is_held == FALSE)
++        {
++            fp->motion_vars.flags.flag1 = 1;
++        }
++        else if (((*charge)++ == 0))
++        {
++            sFTRemixShantaeIsBallOut[fp->player] = ftRemixShantaeMakeShot(fighter_gobj, FALSE);
++        }
++    }
++    if (DObjGetStruct(fighter_gobj)->anim_speed != ((is_held != FALSE) ? 0.0F : 1.0F))
++    {
++        gcSetAnimSpeed(fighter_gobj, (is_held != FALSE) ? 0.0F : 1.0F);
++    }
 +    if ((fp->motion_vars.flags.flag2 == 0) && (fighter_gobj->anim_frame >= SHANTAE_FIRE_FRAME))
 +    {
 +        fp->motion_vars.flags.flag2 = 1;
-+        ftRemixShantaeMakeShot(fighter_gobj, FALSE);
++
++        /* The one in front of her sees flag2 and flies. */
++        if (sFTRemixShantaeIsBallOut[fp->player] == FALSE)
++        {
++            ftRemixShantaeMakeShot(fighter_gobj, FALSE);
++        }
++        func_800269C0_275C0(nSYAudioFGMFireShoot1);
 +    }
 +}
 +
@@ -5443,14 +6442,24 @@ index 0000000..3e265c6
 +    }
 +}
 +
++static void ftRemixShantaeNSPClearCharge(GObj *fighter_gobj)
++{
++    s32 player = ftGetStruct(fighter_gobj)->player;
++
++    sFTRemixShantaeCharge[player] = 0;
++    sFTRemixShantaeIsBallOut[player] = FALSE;
++}
++
 +static void ftRemixShantaeNSPSetStatus(GObj *fighter_gobj)
 +{
++    ftRemixShantaeNSPClearCharge(fighter_gobj);
 +    ftRemixShantaeStart(fighter_gobj, nFTCaptainStatusSpecialN);
 +}
 +
 +static void ftRemixShantaeNSPAirSetStatus(GObj *fighter_gobj)
 +{
 +    ftGetStruct(fighter_gobj)->is_fastfall = FALSE;
++    ftRemixShantaeNSPClearCharge(fighter_gobj);
 +    ftRemixShantaeStart(fighter_gobj, nFTCaptainStatusSpecialAirN);
 +}
 +
@@ -5762,10 +6771,10 @@ index 0000000..3e265c6
 +#endif
 diff --git a/src/ft/ftremix/tifa/ftremixtifa.c b/src/ft/ftremix/tifa/ftremixtifa.c
 new file mode 100644
-index 0000000..d2aed9c
+index 0000000..2c56dda
 --- /dev/null
 +++ b/src/ft/ftremix/tifa/ftremixtifa.c
-@@ -0,0 +1,678 @@
+@@ -0,0 +1,698 @@
 +/**
 + * Tifa's specials and entrance, on Captain Falcon's actions (tools/install_tifa.py puts her motions in his places).
 + *
@@ -5777,6 +6786,7 @@ index 0000000..d2aed9c
 +
 +#include "ft/ftremix/ftremix.h"
 +#include "ft/ftremix/ftremixhooks.h"
++#include "ft/ftremix/ftremixaiadded.h"
 +#include "fighter_registry.h"
 +#include "remix/remix_added_fighters.h"
 +
@@ -5859,6 +6869,25 @@ index 0000000..d2aed9c
 +        }
 +    }
 +    return NULL;
++}
++
++sb32 ftRemixTifaHasOrb(FTStruct *fp)
++{
++    GObj *weapon_gobj = ftRemixTifaFindOrb(fp->fighter_gobj);
++
++    return (weapon_gobj != NULL) && (wpGetStruct(weapon_gobj)->lifetime > TIFA_ORB_BURST_TICS);
++}
++
++sb32 ftRemixTifaOrbPosition(FTStruct *fp, Vec3f *pos)
++{
++    GObj *weapon_gobj = ftRemixTifaFindOrb(fp->fighter_gobj);
++
++    if (weapon_gobj == NULL)
++    {
++        return FALSE;
++    }
++    *pos = DObjGetStruct(weapon_gobj)->translate.vec.f;
++    return TRUE;
 +}
 +
 +static void ftRemixTifaOrbSetHit(WPStruct *wp, s32 damage, s32 angle, s32 scale, s32 hold, s32 base, f32 size)

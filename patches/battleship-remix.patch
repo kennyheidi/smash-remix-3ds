@@ -1014,6 +1014,57 @@ index 9cdf826..5aab3e6 100644
  }
  
  /* ================================================================== */
+diff --git a/port/bridge/reloc_size_cache.cpp b/port/bridge/reloc_size_cache.cpp
+index 0ff2fd2..5d4bd58 100644
+--- a/port/bridge/reloc_size_cache.cpp
++++ b/port/bridge/reloc_size_cache.cpp
+@@ -1,5 +1,8 @@
+ #include "bridge/reloc_size_cache.h"
+ 
++#include "remix/remix_port_version.h"
++#include "resource/RelocFileTable.h"
++
+ #include <ship/Context.h>
+ #include <ship/resource/ResourceManager.h>
+ #include <ship/resource/archive/Archive.h>
+@@ -24,8 +27,9 @@ std::string portRelocSizeCachePath()
+ }
+ 
+ /**
+- * Builds the key the stored sizes are valid for: the asset recipe hash plus every mounted archive's path
+- * and byte size, so a new .o2r or an added or removed mod invalidates the file.
++ * Builds the key the stored sizes are valid for: the asset recipe hash, this version and its file table, plus every
++ * mounted archive's path, byte size and date, so an update, a new .o2r or an added or removed mod invalidates the file.
++ * Sizes from another file table are too small for some files, and loading those writes past their buffers.
+  * @return the key, or an empty string when the archives cannot be listed.
+  */
+ std::string portRelocSizeCacheKey()
+@@ -38,12 +42,23 @@ std::string portRelocSizeCacheKey()
+ 		return {};
+ 	}
+ 	std::ostringstream key;
+-	key << SSB64_ASSET_RECIPE_HASH;
++	uint64_t table = 14695981039346656037ULL; /* FNV-1a */
++	for (uint32_t id = 0; id < RELOC_FILE_COUNT; id++)
++	{
++		for (const char *p = gRelocFileTable[id] ? gRelocFileTable[id] : ""; *p != '\0'; p++)
++		{
++			table = (table ^ (unsigned char)*p) * 1099511628211ULL;
++		}
++		table = (table ^ 0xFFu) * 1099511628211ULL;
++	}
++	key << SSB64_ASSET_RECIPE_HASH << '|' << REMIX_PORT_VERSION << '|' << RELOC_FILE_COUNT << ':' << std::hex << table << std::dec;
+ 	for (const auto &archive : *archives)
+ 	{
+ 		std::error_code ec;
+ 		const auto size = fs::file_size(archive->GetPath(), ec);
+-		key << '|' << archive->GetPath() << ':' << (ec ? 0 : size);
++		std::error_code date_ec;
++		const auto date = fs::last_write_time(archive->GetPath(), date_ec);
++		key << '|' << archive->GetPath() << ':' << (ec ? 0 : size) << ':' << (date_ec ? 0 : (long long)date.time_since_epoch().count());
+ 	}
+ 	return key.str();
+ }
 diff --git a/port/enhancements/ClassicCoop.cpp b/port/enhancements/ClassicCoop.cpp
 index ceab011..961c279 100644
 --- a/port/enhancements/ClassicCoop.cpp
@@ -1155,23 +1206,24 @@ index e5cf35a..307d0cf 100644
      float centerX = pos.x + windowWidth / 2 - (style.ItemSpacing.x * (menuEntries.size() + 1));
      std::vector<ImVec2> headerSizes;
 diff --git a/port/gui/PortMenu.cpp b/port/gui/PortMenu.cpp
-index 222b34e..2032e99 100644
+index 222b34e..c4e2098 100644
 --- a/port/gui/PortMenu.cpp
 +++ b/port/gui/PortMenu.cpp
-@@ -5,6 +5,12 @@
+@@ -5,6 +5,13 @@
  //   https://github.com/HarbourMasters/Shipwright
  // Licensed under the MIT License; see LICENSE at repository root.
  
 +#ifdef REGION_REMIX
 +#include <cstdint>
 +#include "remix/remix_port_version.h"
++#include "remix/remix_whats_new.h"
 +extern "C" int32_t gmRemixMatchResetRequest(void);
 +extern "C" int32_t gmRemixMatchKoAllRequest(void);
 +#endif
  #include "remix/remix_debug.h"
  #include "remix/remix_modes.h"
  #include "remix/remix_player_panel.h"
-@@ -1237,6 +1243,13 @@ void PortMenu::AddMenuSettings() {
+@@ -1237,6 +1244,13 @@ void PortMenu::AddMenuSettings() {
                                "original 1P mode's CPU ally could. Off by default; takes effect "
                                "from the next stage.")
                       .DefaultValue(false));
@@ -1185,7 +1237,7 @@ index 222b34e..2032e99 100644
      AddWidget(path, "Skip Results Screen", WIDGET_CVAR_CHECKBOX)
          .CVar(ssb64::enhancements::SkipResultsScreenCVarName())
          .RaceDisable(false)
-@@ -1254,6 +1267,18 @@ void PortMenu::AddMenuSettings() {
+@@ -1254,6 +1268,18 @@ void PortMenu::AddMenuSettings() {
          .RaceDisable(false)
          .Options(CheckboxOptions().Tooltip("Allows the player to pick a custom BGM track after the stage selection screen (music shuffling is ignored if this is turned on)."));
  
@@ -1204,7 +1256,7 @@ index 222b34e..2032e99 100644
      // --- Other ---
      AddWidget(path, "Other", WIDGET_SEPARATOR_TEXT);
          AddWidget(path, "Disable HUD", WIDGET_CVAR_CHECKBOX)
-@@ -1262,9 +1287,17 @@ void PortMenu::AddMenuSettings() {
+@@ -1262,9 +1288,17 @@ void PortMenu::AddMenuSettings() {
          .Options(CheckboxOptions().Tooltip("Disables the in-game HUD. Note that some icons will still be visible (e.g. CPU icons in 1P Mode on the top-left.)"));
  
      // --- Input customization ---
@@ -1223,7 +1275,7 @@ index 222b34e..2032e99 100644
  
  #if defined(__ANDROID__)
      AddWidget(path, "Touch Controls", WIDGET_SEPARATOR_TEXT);
-@@ -1290,9 +1323,9 @@ void PortMenu::AddMenuSettings() {
+@@ -1290,9 +1324,9 @@ void PortMenu::AddMenuSettings() {
          .Options(WindowButtonOptions().Tooltip("Toggles the controller configuration window."));
  
      // --- Controls sidebar: per-player input remapping ---
@@ -1235,7 +1287,7 @@ index 222b34e..2032e99 100644
  
      for (int p = 0; p < PORT_ENHANCEMENT_MAX_PLAYERS; ++p) {
          const std::string playerLabel = fmt::format("Player {}", p + 1);
-@@ -1356,6 +1389,7 @@ void PortMenu::AddMenuSettings() {
+@@ -1356,6 +1390,7 @@ void PortMenu::AddMenuSettings() {
      }
  
      // --- Audio ---
@@ -1243,7 +1295,25 @@ index 222b34e..2032e99 100644
      path.sidebarName = "Audio";
      path.column = SECTION_COLUMN_1;
      AddSidebarEntry("Settings", "Audio", 1);
-@@ -2127,6 +2161,12 @@ void PortMenu::AddMenuAbout() {
+@@ -2123,10 +2158,30 @@ void PortMenu::AddMenuMods() {
+ void PortMenu::AddMenuAbout() {
+     AddMenuEntry("About", CVAR_SETTING("Menu.AboutSidebarSection"));
+ 
++#ifdef SSB64_EXTRAS
++    AddSidebarEntry("About", "What's New", 1);
++    WidgetPath news = { "About", "What's New", SECTION_COLUMN_1 };
++    for (const RemixWhatsNew &version : kRemixWhatsNew) {
++        AddWidget(news, std::string("Version ") + version.version + ", " + version.date, WIDGET_SEPARATOR_TEXT);
++        for (const char *line : version.lines) {
++            if (line == nullptr) {
++                break;
++            }
++            AddWidget(news, line, WIDGET_TEXT);
++        }
++    }
++#endif
++
+     // revamped credits menu
      WidgetPath path = { "About", "Build", SECTION_COLUMN_1 };
      AddSidebarEntry("About", "Build", 1);
      AddWidget(path, "About", WIDGET_SEPARATOR_TEXT);
@@ -1256,7 +1326,7 @@ index 222b34e..2032e99 100644
      AddWidget(path, "Version: " + std::string(BATTLESHIP_CURRENT_VERSION), WIDGET_TEXT);
  #ifdef REGION_REMIX
      AddWidget(path, "BattleShip Remix", WIDGET_TEXT);
-@@ -2160,7 +2200,8 @@ void PortMenu::AddMenuAbout() {
+@@ -2160,7 +2215,8 @@ void PortMenu::AddMenuAbout() {
      AddWidget(path, "MickleMoose: C Modding Toolkit Developer", WIDGET_TEXT);
      AddWidget(path, "Zorkats: C Modding Documentation", WIDGET_TEXT);
  
@@ -1266,7 +1336,7 @@ index 222b34e..2032e99 100644
      // BUILT-IN UPDATER — hidden on Android. App updates come through the
      // Play Store on mobile; a curl-driven GitHub-releases updater can't
      // replace a system-managed installation, and the curl shell-out
-@@ -2254,6 +2295,10 @@ void PortMenu::AddMenuElements() {
+@@ -2254,6 +2310,10 @@ void PortMenu::AddMenuElements() {
      AddMenuMods();
  #endif
      AddMenuAbout();
@@ -1406,6 +1476,35 @@ index 611c09c..9cdb66a 100644
  }
  
  extern "C" int port_input_script_override(int port, unsigned short *button, signed char *stick_x, signed char *stick_y)
+diff --git a/port/port_watchdog.cpp b/port/port_watchdog.cpp
+index 6158074..12b1d92 100644
+--- a/port/port_watchdog.cpp
++++ b/port/port_watchdog.cpp
+@@ -29,7 +29,23 @@
+  */
+ #if (defined(__ANDROID__) && __ANDROID_API__ < 33) || defined(__SWITCH__) || defined(__PS5__)
+ static inline int backtrace(void * /*frames*/[], int /*max*/) { return 0; }
+-static inline void backtrace_symbols_fd(void *const /*frames*/[], int /*n*/, int /*fd*/) {}
++/* bionic has no backtrace_symbols_fd before API 33: file name and offset, which is what llvm-symbolizer wants. */
++#include <dlfcn.h>
++#include <stdio.h>
++#include <string.h>
++#include <unistd.h>
++static inline void backtrace_symbols_fd(void *const frames[], int n, int fd) {
++    for (int i = 0; i < n; i++) {
++        char line[192];
++        Dl_info info;
++        const bool known = dladdr(frames[i], &info) != 0 && info.dli_fname != nullptr;
++        const char *name = known ? info.dli_fname : "?";
++        const char *slash = strrchr(name, '/');
++        const unsigned long base = known ? (unsigned long)info.dli_fbase : 0UL;
++        const int len = snprintf(line, sizeof(line), "SSB64: #%d %s+0x%lx\n", i, slash ? slash + 1 : name, (unsigned long)frames[i] - base);
++        if (len > 0) (void)!write(fd, line, len < (int)sizeof(line) ? len : sizeof(line) - 1);
++    }
++}
+ #else
+ #include <execinfo.h>
+ #endif
 diff --git a/port/remix/remix_action_bind.h b/port/remix/remix_action_bind.h
 index 8926235..94a8c01 100644
 --- a/port/remix/remix_action_bind.h
@@ -1474,7 +1573,7 @@ index 8a868c7..16dfa65 100644
  };
 diff --git a/port/remix/remix_added_fighters.h b/port/remix/remix_added_fighters.h
 new file mode 100644
-index 0000000..2cccee1
+index 0000000..c73de72
 --- /dev/null
 +++ b/port/remix/remix_added_fighters.h
 @@ -0,0 +1,172 @@
@@ -1600,7 +1699,7 @@ index 0000000..2cccee1
 +{
 +    int fkind;
 +    int costume;
-+    uint32_t css_name;         /* select screen name, appended by install_robert.py */
++    uint32_t css_name;         /* select screen name, appended by robert_names.py and install_shantae.py */
 +    uint32_t name_sprite;      /* in CharacterNames, appended by install_pichu_extras.py */
 +    const char *winner_name;
 +    float winner_x;
@@ -1614,7 +1713,7 @@ index 0000000..2cccee1
 +{
 +    static const RemixSkin sSkins[] =
 +    {
-+        { 0x62, 1, 0x289B0, 0xEF10, "GOOGLE",    20.0f, 0.78f, 175.0f },
++        { 0x62, 1, 0x2A6A8, 0xEF10, "GOOGLE",    20.0f, 0.78f, 175.0f },
 +        { 0x62, 2, 0x28E84, 0xE3D0, "MICROSOFT", 20.0f, 0.62f, 180.0f }
 +    };
 +    size_t i;
@@ -1938,7 +2037,7 @@ index 0000000..884f0b1
 +#endif
 diff --git a/port/remix/remix_port_version.h b/port/remix/remix_port_version.h
 new file mode 100644
-index 0000000..b525166
+index 0000000..8a281cd
 --- /dev/null
 +++ b/port/remix/remix_port_version.h
 @@ -0,0 +1,8 @@
@@ -1947,7 +2046,7 @@ index 0000000..b525166
 +
 +/* Version of this port with the added fighters and stages; Smash Remix itself keeps its own number. The 3DS packages, the
 + * AppImage and the APK read it from here too (REMIX_PORT_VERSION in the packaging scripts). */
-+#define REMIX_PORT_VERSION "1.0.1"
++#define REMIX_PORT_VERSION "1.0.2"
 +
 +#endif
 diff --git a/port/remix/remix_ram_image.cpp b/port/remix/remix_ram_image.cpp
@@ -2149,6 +2248,69 @@ index 73df903..f02f995 100644
      { 95, "Poly Peach" },
 -    { 96, "Poly Crash" },
 +    { 96, "Pichu" },
+diff --git a/port/remix/remix_whats_new.h b/port/remix/remix_whats_new.h
+new file mode 100644
+index 0000000..20712ff
+--- /dev/null
++++ b/port/remix/remix_whats_new.h
+@@ -0,0 +1,57 @@
++/* What each version of this port brought, newest first: the About pages of the 3DS, PC and Android menus show it.
++ * A new release adds its entry at the top (CHANGELOG.md has the full list). A line has room for about 44 letters on the 3DS. */
++#ifndef REMIX_WHATS_NEW_H
++#define REMIX_WHATS_NEW_H
++
++#define REMIX_WHATS_NEW_LINES 16
++
++typedef struct RemixWhatsNew
++{
++    const char *version;
++    const char *date;
++    const char *lines[REMIX_WHATS_NEW_LINES];   /* the rest is NULL */
++
++} RemixWhatsNew;
++
++static const RemixWhatsNew kRemixWhatsNew[] =
++{
++    { "1.0.2", "December 31, 2026", {
++        "Shantae: hold B for a bigger fireball",
++        "Shantae: her fireball goes through walls",
++        "Gex is called Gex again, not Google",
++        "Gex, Shantae: shield no longer in the floor",
++        "Level 10 Tifa sets up combos with her orb",
++        "Level 10 CPUs know the new fighters' moves,",
++        "  short hop, fast fall, waste no up special",
++        "3DS: a fidget spinner for the touch screen",
++        "What's New in the About page",
++    } },
++    { "1.0.1", "December 31, 2026", {
++        "New stage: KMART",
++        "Shantae: new forward smash and up tilt",
++        "Shantae: shield cancels her dash attack",
++        "Tifa: up special reaches further",
++        "Gex: his own victory music",
++        "Gilbert: Google skin",
++        "All-Star: a third opponent drops in later",
++        "All-Star: your partner leaves the hearts",
++        "START takes a stock from your partner",
++        "New options: reset the match, KO everyone",
++        "New option: Keep High Scores On",
++        "Updates inside the app, 3DS and Android",
++    } },
++    { "1.0", "December 31, 2026", {
++        "First release, from Smash Remix 2.0.1",
++        "Added: Pichu, Young Zelda, Cloud, Tifa,",
++        "  Gex, Brian, Shantae and Gilbert",
++        "Added stages: Channel Surfing and IKEA",
++        "1P Game co-op with a CPU partner",
++        "All Remix options on the touch screen",
++        "Percent and stocks stand out in 3D",
++        "C-stick, tap jump and widescreen options",
++    } },
++};
++
++#define REMIX_WHATS_NEW_COUNT ((int)(sizeof(kRemixWhatsNew) / sizeof(kRemixWhatsNew[0])))
++
++#endif
 diff --git a/port/resource/RelocFileTable.remix.cpp b/port/resource/RelocFileTable.remix.cpp
 index b97b343..19b84a9 100644
 --- a/port/resource/RelocFileTable.remix.cpp

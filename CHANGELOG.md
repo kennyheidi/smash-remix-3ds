@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.0.2 (2026-12-31)
+
+**Shantae**
+- Neutral special: hold B to charge the fireball. It grows in front of her, up to 2.6 times its size, and hits harder: 9% for a tap, 22% fully charged, with more knockback. After one second of charging it goes off by itself. She shouts "Fireball!" when it flies.
+- The fireball passes through walls.
+
+**Gex**
+- Fixed: the character select screen called him "GOOGLE" in 1.0.1.
+
+**Gex and Shantae**
+- Fixed: the shield sank into the floor when the stick was held, for example when shielding out of a run. It now tilts with the stick as everyone else's does.
+
+**CPU opponents**
+- The CPUs that play the added fighters (Pichu, Young Zelda, Gilbert, Cloud, Tifa, Gex, Brian and Shantae) know the real reach and timing of their moves. Before, they judged them by another fighter's.
+- At level 10 they keep the up special for follow-ups and recoveries, short hop into aerials, fast fall, and use their projectiles from a distance.
+- Level 10 Tifa puts out her orb first, on opponents who lie down, land or come near, and follows it with up smash, Dolphin Blow, up tilt or a dash attack. She uses the suplex against shields.
+
+**PC and Android**
+- After an update the app makes its file size cache anew. A cache from another version could crash a match while loading.
+- Android crash reports have a call stack.
+
+**Menu**
+- *What's New* in the About page: the main changes of this version and all earlier ones.
+- 3DS: a fidget spinner on the touch screen, in the options menu (SELECT). It turns while you play and counts the spins of the match and of all time.
+
 ## 1.0.1 (2026-12-31)
 
 **Shantae**

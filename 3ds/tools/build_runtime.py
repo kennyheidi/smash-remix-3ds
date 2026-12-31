@@ -76,7 +76,7 @@ def main():
     sources += [ROOT/'src/display_settings.c',ROOT/'src/io_worker.c']
     if args.bench:sources.append(ROOT/'src/bench_wraps.c')
     sources += [ROOT/'src/audio_pace.c',ROOT/'src/control_settings.c',ROOT/'src/control_input.c',ROOT/'src/control_game.c',ROOT/'src/robert_taunt.c',ROOT/'src/extra_fgm.c']
-    sources += [ROOT/'src/bottom_game.c',ROOT/'src/bottom_draw.c',ROOT/'src/bottom_3ds.c',ROOT/'src/prompt_3ds.c',ROOT/'src/port_menu_input.c',ROOT/'src/wallpaper.c',ROOT/'src/native_data.c',ROOT/'src/rom_setup.c',ROOT/'src/update_3ds.c',ROOT/'src/rom_patch.c',ROOT/'src/vpk0.c']
+    sources += [ROOT/'src/bottom_game.c',ROOT/'src/bottom_draw.c',ROOT/'src/spinner.c',ROOT/'src/bottom_3ds.c',ROOT/'src/prompt_3ds.c',ROOT/'src/port_menu_input.c',ROOT/'src/wallpaper.c',ROOT/'src/native_data.c',ROOT/'src/rom_setup.c',ROOT/'src/update_3ds.c',ROOT/'src/rom_patch.c',ROOT/'src/vpk0.c']
     if args.render:
         from prepare_render import main as prepare
         prepare()

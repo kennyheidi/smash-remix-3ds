@@ -6,6 +6,8 @@
 #include "native_controls.h"
 #include "port_menu_bridge.h"
 #include "native_prompts.h"
+#include "native_spinner.h"
+#include <math.h>
 #include "bottom_remix_portraits.h"
 #include "remix/remix_added_fighters.h"
 #include <stdio.h>
@@ -156,12 +158,12 @@ static void header(const char* title,const char* side){
     fit(18,9,title,12,214,paper);if(side&&*side)right(309,10,side,10,gold);
 }
 static void footer(unsigned fps,unsigned wide,unsigned page){
-    static const int x[3]={5,108,211};
+    static const int x[3]={5,108,211};int back=page==BOTTOM_CONTROLS||page==BOTTOM_GUIDE||page==BOTTOM_SPINNER;
     for(unsigned i=0;i<3;i++)plate(x[i],212,104,25,page==i+1?RGB(84,68,32):RGB(53,52,46));
     char b[24];snprintf(b,sizeof(b),fps?"%u.%u FPS":"--.- FPS",fps/10,fps%10);
     center(57,221,b,8,page==BOTTOM_PERFORMANCE?gold:paper);
     center(160,221,wide?"VIEW: WIDE":"VIEW: 4:3",8,paper);
-    center(263,221,page==BOTTOM_CONTROLS||page==BOTTOM_GUIDE?"BACK":"CONTROLS",8,page==BOTTOM_CONTROLS||page==BOTTOM_GUIDE?gold:paper);
+    center(263,221,back?"BACK":"CONTROLS",8,back?gold:paper);
 }
 unsigned nativeBottomHit(unsigned x,unsigned y){return x>=320||y<212||y>=240?BOTTOM_NONE:x<108?BOTTOM_PERFORMANCE:x<212?BOTTOM_DISPLAY:BOTTOM_CONTROLS;}
 unsigned nativeBottomControlsHit(unsigned x,unsigned y){
@@ -265,6 +267,84 @@ static void performance(unsigned fps,unsigned reports,unsigned errors){
         right(303,y,b,9,paper);}
     snprintf(b,sizeof(b),errors?"REPORT WRITE FAILED":"REPORTS SAVED: %u",reports);text(17,172,b,9,errors?colors[0]:gold);
     text(17,190,"LATEST 8 MATCHES KEPT ON SD",8,muted);
+}
+/* The spinner is drawn once as a picture, a byte per pixel: colour in the high half, cover in the low half.
+ * Each frame turns that picture; a fast one fades into the rings that its colours make when they turn. */
+#define SPIN_D (SPINNER_R*2)
+enum {SPIN_NONE,SPIN_BODY,SPIN_EDGE,SPIN_RED,SPIN_BLUE,SPIN_GOLD,SPIN_METAL,SPIN_SHINE,SPIN_DARK,SPIN_CAP,SPIN_COLORS};
+static const uint8_t spinRgb[SPIN_COLORS][3]={{0,0,0},{62,64,74},{34,35,42},{235,68,63},{75,140,235},{248,198,62},{178,182,190},{232,235,240},{26,26,28},{84,68,32}};
+static uint8_t* spinPicture;            /* SPIN_D*SPIN_D, then the distance from the middle for a quarter */
+static uint16_t spinRing[SPINNER_R+1];static uint8_t spinRingCover[SPINNER_R+1];
+static float smooth(float a,float b,float k){float h=k-fabsf(a-b);if(h<0)h=0;return (a<b?a:b)-h*h/(k*4);}
+static int spinnerPicture(void){
+    if(spinPicture)return 1;
+    spinPicture=malloc(SPIN_D*SPIN_D+SPINNER_R*SPINNER_R);if(!spinPicture)return 0;
+    uint8_t* dist=spinPicture+SPIN_D*SPIN_D;
+    uint32_t* sum=calloc((SPINNER_R+1)*5,sizeof(*sum));
+    static const float lobe[3][2]={{0,-49},{42.435f,24.5f},{-42.435f,24.5f}};
+    for(int y=0;y<SPIN_D;y++)for(int x=0;x<SPIN_D;x++){
+        float px=x-SPINNER_R+0.5f,py=y-SPINNER_R+0.5f,r=sqrtf(px*px+py*py),near=1e9f,body=r-25;int which=0;
+        for(int i=0;i<3;i++){
+            float dx=px-lobe[i][0],dy=py-lobe[i][1],d=sqrtf(dx*dx+dy*dy);
+            if(d<near){near=d;which=i;}
+            body=smooth(body,d-26,16);
+        }
+        float cover=0.5f-body;cover=cover<0?0:cover>1?1:cover;
+        int c=body>-2.5f?SPIN_EDGE:SPIN_BODY;
+        if(near<22)c=near>17?SPIN_RED+which:near>15.5f?SPIN_EDGE:near>8?(near>11&&near<13?SPIN_SHINE:SPIN_METAL):SPIN_DARK;
+        if(r<22)c=r>20.5f?SPIN_EDGE:r>17?SPIN_METAL:SPIN_CAP;
+        if(r<16&&art){
+            const Art* s=&sprites[BART_LOGO];int u=(int)((px+14)*s->w/28),v=(int)((py+14)*s->h/28);
+            if(px>-14&&px<14&&py>-14&&py<14&&((const Pixel*)(art+s->offset))[v*s->w+u].alpha>15)c=SPIN_GOLD;
+        }
+        int a=(int)(cover*15+0.5f);
+        spinPicture[y*SPIN_D+x]=a?c<<4|a:0;
+        int k=(int)r;
+        if(x>=SPINNER_R&&y>=SPINNER_R)dist[(y-SPINNER_R)*SPINNER_R+x-SPINNER_R]=k>SPINNER_R?SPINNER_R:k;
+        if(sum&&k<=SPINNER_R){uint32_t* q=sum+k*5;for(int i=0;i<3;i++)q[i]+=spinRgb[c][i]*a;q[3]+=a;q[4]++;}
+    }
+    for(int k=0;sum&&k<=SPINNER_R;k++){
+        uint32_t* q=sum+k*5;if(!q[3])continue;
+        spinRing[k]=RGB(q[0]/q[3],q[1]/q[3],q[2]/q[3]);spinRingCover[k]=q[3]*32/(q[4]*15);
+    }
+    free(sum);return 1;
+}
+static void spinnerNumber(int y,const char* label,unsigned value,int h){
+    char b[16];snprintf(b,sizeof(b),"%u",value);
+    text(196,y,label,8,muted);fit(196,y+12,b,h,118,paper);
+}
+void nativeBottomDrawSpinner(uint16_t* target,int numbers){
+    canvas=target;
+    uint16_t color[SPIN_COLORS];
+    for(int i=0;i<SPIN_COLORS;i++)color[i]=RGB(spinRgb[i][0],spinRgb[i][1],spinRgb[i][2]);
+    if(numbers){
+        for(int x=192;x<320;x++)memcpy(canvas+x*240+240-210,backdrop+x*240+240-210,(210-36)*2);
+        spinnerNumber(44,"SPINS THIS MATCH",native_spinner.match,20);
+        spinnerNumber(84,"ALL SPINS",native_spinner.total,16);
+        spinnerNumber(120,"SPINS PER MINUTE",nativeSpinnerRpm(),14);
+        spinnerNumber(152,"FASTEST",native_spinner.best,14);
+        text(196,185,"FLICK IT AGAIN AND",7,muted);text(196,196,"AGAIN TO SPEED UP",7,muted);
+    }
+    if(!spinnerPicture()){center(SPINNER_X,SPINNER_Y,"NO MEMORY LEFT",9,muted);return;}
+    const uint8_t* dist=spinPicture+SPIN_D*SPIN_D;
+    int co=(int)(cosf(native_spinner.angle)*65536),si=(int)(sinf(native_spinner.angle)*65536);
+    float speed=fabsf(native_spinner.speed);
+    int blur=(int)((speed-0.16f)*(27/0.34f));blur=blur<0?0:blur>27?27:blur;
+    for(int x=0;x<SPIN_D;x++){
+        int dx=2*x+1-SPIN_D,half=(int)sqrtf((float)(SPINNER_R*SPINNER_R)-dx*dx*0.25f);
+        const uint16_t* back=backdrop+(SPINNER_X-SPINNER_R+x)*240+239-SPINNER_Y;
+        uint16_t* to=canvas+(SPINNER_X-SPINNER_R+x)*240+239-SPINNER_Y;
+        int y=-half,dy=2*y+1,u=(dx*co+dy*si)/2+(SPINNER_R<<16),v=(dy*co-dx*si)/2+(SPINNER_R<<16);
+        int across=x>=SPINNER_R?x-SPINNER_R:SPINNER_R-1-x;
+        for(;y<half;y++,u+=si,v+=co){
+            uint16_t bg=back[-y],out=bg;
+            unsigned uu=u>>16,vv=v>>16;
+            unsigned p=uu<SPIN_D&&vv<SPIN_D?spinPicture[vv*SPIN_D+uu]:0;
+            if(p){unsigned a=p&15;out=a==15?color[p>>4]:blend(color[p>>4],bg,a*32/15);}
+            if(blur){unsigned k=dist[(y>=0?y:-1-y)*SPINNER_R+across];out=blend(blend(spinRing[k],bg,spinRingCover[k]),out,blur);}
+            to[-y]=out;
+        }
+    }
 }
 #define MENU_VALUE_X 186
 #define MENU_ARROW_W 14
@@ -370,6 +450,7 @@ void nativeBottomDraw(uint16_t* target,const NativeBottomState* s,unsigned fps,u
     canvas=target;background();
     if(page==BOTTOM_PORT_MENU){portMenu();return;}
     if(page==BOTTOM_CONTROLS)controls();
+    else if(page==BOTTOM_SPINNER){header("FIDGET SPINNER","");nativeBottomDrawSpinner(target,1);}
     else if(page==BOTTOM_GUIDE)guide();
     else if(page==BOTTOM_PERFORMANCE)performance(fps,reports,errors);
     else if(s->page!=BOTTOM_MENU){

@@ -10,6 +10,7 @@
 #include <malloc.h>
 #include "native_perf.h"
 #include "native_display.h"
+#include "native_spinner.h"
 #include "native_bottom.h"
 #include "port_menu_bridge.h"
 #include "native_io.h"
@@ -174,13 +175,18 @@ bool native_test_second_pad(uint16_t* b,int8_t* x,int8_t* y) {
     return any;
 }
 /* test-input bits above the N64 pad drive the options menu in bench runs:
- * 0x10000 SELECT, 0x20000 previous page, 0x40000 next page. */
+ * 0x10000 SELECT, 0x20000 previous page, 0x40000 next page.
+ * 0x200000 touches the bottom screen at 160+x, 120+y. */
 static void testMenuInput(void){
-    static bool select;unsigned bits=0,keys=0;
+    static bool select,touch;static int tx,ty;unsigned bits=0,keys=0;
     for(unsigned i=0;i<testInputCount;i++){
         struct TestInput* p=&testInput[i];
-        if(ssb_frame_count>=p->begin&&ssb_frame_count<p->end)bits=p->buttons;
+        if(ssb_frame_count>=p->begin&&ssb_frame_count<p->end){
+            bits=p->buttons;if(bits&0x200000){tx=160+p->x;ty=120+p->y;}
+        }
     }
+    if(bits&0x200000){if(touch)nativeBottomTouchMove(tx,ty);else nativeBottomTouch(tx,ty);touch=true;}
+    else if(touch){touch=false;nativeBottomTouchRelease(tx,ty);}
     bool now=(bits&0x10000)!=0;
     if(now&&!select)nativeBottomMenuToggle();
     select=now;
@@ -463,6 +469,7 @@ int main(void) {
     if(romSetupRun(SSB_DATA_DIR "/data")){romfsExit();gfxExit();return 0;}
     nativeDisplayLoad();
     nativeControlsLoad();
+    nativeSpinnerLoad();
     if(nativeIoInit())native_perf_error++;
     logFile=fopen(SSB_DATA_DIR "/game.log","w");
 #ifdef SSB_BENCH
@@ -621,6 +628,7 @@ int main(void) {
     }
     if(!sAppClosing){
         portMenuSaveOptions();
+        nativeSpinnerSave();
         nativePerfFinish("app_exit");
     }
     nativeIoExit();aptUnhook(&performanceAptHook);nativeBottomExit();

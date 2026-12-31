@@ -12,7 +12,7 @@ typedef struct NativeBottomState {
     NativeBottomPlayer players[4];
 } NativeBottomState;
 enum {BOTTOM_MENU,BOTTOM_SELECT,BOTTOM_BATTLE,BOTTOM_RESULTS,BOTTOM_STAGE};
-enum {BOTTOM_NONE,BOTTOM_PERFORMANCE,BOTTOM_DISPLAY,BOTTOM_CONTROLS,BOTTOM_GUIDE,BOTTOM_TAP_JUMP,BOTTOM_CSTICK,BOTTOM_PORT_MENU};
+enum {BOTTOM_NONE,BOTTOM_PERFORMANCE,BOTTOM_DISPLAY,BOTTOM_CONTROLS,BOTTOM_GUIDE,BOTTOM_TAP_JUMP,BOTTOM_CSTICK,BOTTOM_PORT_MENU,BOTTOM_SPINNER};
 enum {BOTTOM_MENU_ZONE_NONE,BOTTOM_MENU_ZONE_PREV_PAGE,BOTTOM_MENU_ZONE_NEXT_PAGE,BOTTOM_MENU_ZONE_CLOSE,
       BOTTOM_MENU_ZONE_ROW_LEFT,BOTTOM_MENU_ZONE_ROW_RIGHT,BOTTOM_MENU_ZONE_ROW_ACTIVATE};
 typedef struct NativeBottomMenuHit {int zone,row;} NativeBottomMenuHit;
@@ -30,6 +30,9 @@ unsigned nativeBottomDefaultOverlay(void);
 int nativeBottomArtInit(const char*);
 void nativeBottomArtExit(void);
 void nativeBottomDraw(uint16_t*,const NativeBottomState*,unsigned fps,unsigned wide,unsigned page,unsigned reports,unsigned errors,unsigned audio);
+/* Only what turns, over a page that nativeBottomDraw drew before. */
+void nativeBottomDrawSpinner(uint16_t*,int numbers);
+void nativeBottomSpinnerOpen(void);
 unsigned nativeBottomHit(unsigned,unsigned);
 unsigned nativeBottomControlsHit(unsigned,unsigned);
 void nativeBottomInit(void);
