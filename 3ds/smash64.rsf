@@ -106,6 +106,10 @@ AccessControlInfo:
 
   ServiceAccessControl:
    - APT:U
+   - ac:u
+   - am:net
+   - soc:U
+   - ssl:C
    - cfg:u
    - dsp::DSP
    - fs:USER

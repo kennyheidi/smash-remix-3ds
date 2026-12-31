@@ -86,7 +86,7 @@ def main():
         remix_map.append(255 if unique[soff] is None else unique[soff])
     # Robert's named costumes: the face of each skin, framed like his own portrait.
     from robert_costumes import SKINS,flat_skin
-    for skin in ('gex','microsoft'):
+    for skin in ('google','microsoft'):
         art=next(f for f in sorted(SKINS.glob('*.png')) if f.stem.lower().endswith(skin))
         entries.append(('SKIN_'+skin.upper(),flat_skin(art).convert('RGBA').crop((8,8,16,16)).resize((32,32),Image.Resampling.NEAREST)))
     dst=OUT/'bottom-art';dst.mkdir(exist_ok=True)

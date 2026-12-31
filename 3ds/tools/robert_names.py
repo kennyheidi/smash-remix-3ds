@@ -14,14 +14,16 @@ NAMES, NAME = 0x11, 0x284DC
 LETTERS = {'R': (0x1838, 22, 29), 'O': (0x1838, 35, 44), 'B': (0x28E8, 24, 31), 'E': (0x35B0, 13, 19),
            'T': (0x1A428, 30, 35), 'G': (0x1F228, 2, 11), 'X': (0x25B8, 20, 28), 'M': (0x1838, 3, 13),
            'L': (0x1B18, 3, 8), 'I': (0x1B2C8, 32, 35), 'C': (0x1B2C8, 36, 42), 'S': (0x1B2C8, 3, 11), 'F': (0x25B8, 3, 10)}
-WORDS = ('GILBERT', 'GEX', 'MICROSOFT')
+WORDS = ('GILBERT', 'GOOGLE', 'MICROSOFT')
 NAME_BLOCK = 68 + 16 + 72 * 16      # sprite, bitmap, pixels
 
 
 def name_plate(names, intern, word):
     """72x16 IA8 pixels of `word` in the game's own lettering."""
     out, x = bytearray(72 * 16), 2
-    for ch in word:
+    for i, ch in enumerate(word):
+        if ch == 'G' and i and word[i - 1] == 'O':
+            x -= 2      # both are round: their shadows may overlap
         off, first, last = LETTERS[ch]
         sp, sprite, bitmap, nbytes = sprite_buffer(names, intern, off)
         raw, w = bytes(names[bitmap.buf_off:bitmap.buf_off + nbytes]), bitmap.width_img

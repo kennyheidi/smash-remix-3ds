@@ -16,6 +16,7 @@ import install_cloud as cloud
 import install_gex as gex
 import install_tifa as tifa
 import robert_emblem
+import shantae_moves
 from build_gex_model import stream_end
 from build_robert_model import rot_row
 from install_cloud import add_sprite
@@ -36,6 +37,7 @@ UNIT, FIELD = body.MELEE, 34 / SIZE     # one of Melee's units: on her body, and
 
 # The C side holds these offsets: remix_css_data.h and remix_added_fighters.h.
 PORTRAIT, NAME, CARD, LOGO_SPRITE, MODEL_DESC = 0x37FB8, 0x2A1D4, 0xECD0, 0x117BC, 0x12F00
+GOOGLE_CARD = 0xEF10
 
 # The mod's clips in FGM order: what for, number of the file. SHANTAE_FGM_* in ftremixshantae.c.
 FIRST_FGM = 0x802
@@ -84,9 +86,10 @@ MOVE = {
     (165, 166, 195, 196, 197, 198): attack(46, 9, 12, 14, stretch=WHIP(4, 8)),
     (167,): dict(act=52, keys=((0, 0), (56, 56), (68, 80)), prop='sword', travel=True),
     **{(m,): attack(55, 24, 35, prop='pillow') for m in (168, 169, 170, 171, 172)},
-    (173, 174, 175): attack(58, 14, 22, 24),
+    # Not the mod's: her pillow over her head, and the lash of her ponytail (shantae_moves.py).
+    (173, 174, 175): dict(act=2, keys=((0, 0), (28, 28)), prop='pillow', mod='swing'),
     (176,): attack(59, 9, 13, 16, stretch=WHIP(5, 8)),
-    (177, 178, 179, 180, 181): attack(62, 20, 35, 38),
+    (177, 178, 179, 180, 181): dict(act=46, keys=((0, 0), (9, .8), (16, .8), (20, 4.5), (24, 6), (34, 9), (44, 12)), mod='lash', step=1),
     (182,): attack(66, 12, 39),
     (183,): attack(67, 38, 40, 44, prop='elephant'),     # four frames longer than the mod's
     (184,): attack(68, 22, 30, 34),
@@ -149,10 +152,13 @@ def own_scripts():
     dash += (*at(51), *smash, *big, *ahead(6, 78, 90, (85, 85), level=2), *box(2, STAND, 6, 6.6, 78, 90, 85, (0, 18, 9), level=2, **slash), *after(4), *clear)
     pillow = lambda damage, scale, base: tuple(w for n, (r, y) in enumerate(((3.5, 6.5), (3.1, 2.7), (2.34, 0))) for w in box(n, TOOL, damage, r, 60, scale, base, (0, y, 0)))
     ftilt = (*at(13), *swing, *pillow(9, 80, 55), *after(10), *clear, 0)
-    utilt = (*at(4), *swing, *box(0, FOOT_TWO, 10, 3.9, 70, 147, 10), *box(1, KNEE_TWO, 10, 3.1, 70, 147, 10), *at(5), *box(2, HAND_TWO, 5, 2.73, 295, 80, 80, kick=0),
-             *box(3, ELBOW_TWO, 5, 1.95, 295, 80, 80, kick=0), *at(13), *clear, 0)
+    # The pillow comes up in front of her on frame 6, is overhead on 9, and hits until it is behind her.
+    utilt = (*at(6), *swing, *(w for n, (r, y) in enumerate(((3.7, 6.5), (3.3, 2.7), (2.6, 0))) for w in box(n, TOOL, 10, r, 84, 110, 32, (0, y, 0))), *at(13), *clear, 0)
     dtilt = (*at(5), *swing, *(w for n, (y, z) in enumerate(((1.16, 17.1), (2.54, 11.2), (5.23, 6.06))) for w in box(n, STAND, 6, 3.1, 90, 60, 40, (0, y, z), level=0)), *at(8), *clear, 0)
-    fsmash = (*at(5), *smash, *at(8), *big, *box(0, FOOT, 14, 3.5, 361, 100, 10, level=2), *box(1, KNEE, 14, 2.73, 80, 90, 10, level=2), *box(2, THIGH, 14, 2.73, 80, 90, 10, level=2), *after(10), *clear, 0)
+    # The lash lands on frame 20. The tip is the first hitbox: where it and the next one both reach, the tip counts.
+    tip = lambda n, damage, r, scale, base, up, ahead, **how: box(n, STAND, damage, r, 361, scale, base, (0, up, ahead), level=2, **how)
+    fsmash = (*at(6), *smash, *at(18), *big, *at(20), *tip(0, 20, 2.9, 112, 24, 8.6, 29.6, kick=5), *tip(1, 15, 3.5, 100, 20, 8.4, 23.5), *tip(2, 15, 3.7, 100, 20, 8.2, 17), *tip(3, 15, 3.9, 100, 20, 8, 10),
+              *after(4), *clear, 0)
     usmash = (*at(3), *smash, *at(5), *big, *box(0, FOOT, 12, 3.9, 80, 110, 50, level=2), *box(1, KNEE, 12, 3.1, 80, 110, 50, level=2), *at(9), *clear, 0)
     ring = lambda damage, y, *rows: tuple(w for n, (z, angle, scale, base) in enumerate(rows) for w in box(n, STAND, damage, 2.93, angle, scale, base, (0, y, z), level=2 if damage > 9 else 0))
     dsmash = (*at(4), *smash, *at(5), *dust, *swing, *ring(3, 3.1, *((z, 150, 10, 10) for z in (-7.8, -1.95, 1.95, 7.8))), *after(4), *clear, *ghost, *at(13), *swing, *at(30), *solid,
@@ -200,7 +206,7 @@ def shape_script(bank, begin, motion=None):
         elif op in (14, 15, 16) and value in SOUND_SWAP:
             words[0] = op << 26 | SOUND_SWAP[value]
         elif motion == 146 and op == 2:
-            words[0] = 2 << 26 | 7
+            words[0] = 2 << 26 | 6      # as early as Sheik's
         elif motion == 146 and op == 1:
             words[0] = 1 << 26 | 3
         elif motion == 146 and op == 3:
@@ -242,10 +248,12 @@ def build(spec):
     """An animation file for one entry of MOVE."""
     act, keys, end = spec['act'], spec.get('keys'), spec.get('end', 'end')
     last = int(keys[-1][0])
-    step = 1 if last < 24 else 2
+    step = spec.get('step') or (1 if last < 24 or spec.get('mod') else 2)
     times = sorted({*range(0, last, step), last})
     stretch = spec.get('stretch', ((0, 1), (1, 1)))
     poses = [RIG.pose(act, float(np.interp(t, *zip(*keys))), spec.get('prop'), spec.get('travel') or True, float(np.interp(t, *zip(*stretch)))) for t in times]
+    if spec.get('mod'):
+        poses = [shantae_moves.shape(spec['mod'], t, p) for t, p in zip(times, poses)]
     if spec.get('yaw'):
         c, s = np.cos(spec['yaw']), np.sin(spec['yaw'])
         turn = np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]])
@@ -524,7 +532,7 @@ def add_art(pak, look, logo):
     for y in range(128):
         for x in range(128):
             t = y / 127
-            back.putpixel((x, y), (int(24 + 20 * t), int(96 - 50 * t), int(120 - 40 * t), 255))
+            back.putpixel((x, y), (int(104 - 50 * t), int(46 - 26 * t), int(158 - 62 * t), 255))
     back.alpha_composite(look.draw(0, (128, 128), 165, 0.45, 40, ss=3).convert('RGBA'))
     portrait = back.resize((32, 32), Image.Resampling.LANCZOS)
     portrait.save(WORK / 'portrait.png')
@@ -548,9 +556,23 @@ def add_art(pak, look, logo):
         x += last - first + 1
     before, cloud.CARD = cloud.CARD, CARD
     pak = cloud.add_card(pak, cloud.nibbles(word), 48, 48)       # drawn as wide as stored: the game takes one from the other
+    pak = google_card(pak)
     cloud.CARD = before
     pak = robert_emblem.add_logo(pak, logo, LOGO_SPRITE)
     return robert_emblem.add_model(pak, logo, MODEL_DESC)
+
+
+def google_card(pak):
+    """The title card name of Gilbert's Google skin (remixSkin in remix_added_fighters.h), behind hers in the file."""
+    cards, intern, _, _ = payload(pak, tifa.CARDS)
+    goemon, sonic, giga, wolf = 0x96C8, 0x66F8, 0x5838, 0x5B38
+    word, x = Image.new('L', (48, 12)), 1
+    for off, first, last in ((goemon, 1, 8), (sonic, 8, 14), (sonic, 8, 14), (giga, 13, 18), (wolf, 17, 20), (goemon, 16, 22)):
+        word.paste(read_name(cards, intern, off).crop((first, 0, last + 1, 12)), (x, 0))
+        x += last - first + 1
+    word.save(WORK / 'google_card.png')
+    cloud.CARD = GOOGLE_CARD
+    return cloud.add_card(pak, cloud.nibbles(word), 48, 48)
 
 
 def write_voices():

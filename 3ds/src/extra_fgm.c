@@ -10,6 +10,7 @@
 
 extern void port_log(const char*, ...);
 extern float port_get_voice_volume(void);
+extern float port_get_music_volume(void);
 /* n_env.c: the clip in this slot played to its end. */
 extern void portExtraFgmEnded(int slot);
 
@@ -24,9 +25,10 @@ typedef struct
     uint32_t *data;
     uint32_t bytes;
     int tried;
+    int is_music;           /* follows the music volume instead of the voices' */
 } ExtraFgmBank;
 
-typedef struct { const int16_t *pcm; volatile unsigned frames, pos; } ExtraFgmChannel;
+typedef struct { const int16_t *pcm; volatile unsigned frames, pos; int is_music; } ExtraFgmChannel;
 
 static ExtraFgmBank banks[] =
 {
@@ -40,6 +42,7 @@ static ExtraFgmBank banks[] =
     { 0x7E0, 32, "audio/gex_voices.bin" },       /* gex_voices.py */
     { 0x800, 2, "audio/brian_sounds.bin" },      /* install_brian.py */
     { 0x802, 19, "audio/shantae_voices.bin" },   /* install_shantae.py */
+    { 0x815, 1, "audio/gex_theme.bin", 0, 0, 0, 1 }, /* install_gex.py: his victory music */
 };
 static ExtraFgmChannel channels[EXTRA_FGM_CHANNELS];
 
@@ -97,6 +100,7 @@ int extraFgmPlay(unsigned fgm)
     channels[slot].frames = 0;
     channels[slot].pcm = (const int16_t*)((const uint8_t*)bank->data + header) + first;
     channels[slot].pos = 0;
+    channels[slot].is_music = bank->is_music;
     channels[slot].frames = count * 2;
     port_log("Extra sound 0x%x\n", fgm);
     return (int)slot;
@@ -111,13 +115,15 @@ static int16_t clamp16(int v) { return v > 32767 ? 32767 : v < -32768 ? -32768 :
 
 void extraFgmMix(int16_t *stereo, int count)
 {
-    int gain = (int)(256.0f * EXTRA_FGM_GAIN * port_get_voice_volume());
+    int voice_gain = (int)(256.0f * EXTRA_FGM_GAIN * port_get_voice_volume());
+    int music_gain = (int)(256.0f * EXTRA_FGM_GAIN * port_get_music_volume());
     int c, i;
 
     for (c = 0; c < EXTRA_FGM_CHANNELS; c++)
     {
         ExtraFgmChannel *ch = &channels[c];
         unsigned frames = ch->frames, pos = ch->pos;
+        int gain = ch->is_music ? music_gain : voice_gain;
         if (pos >= frames) continue;
         for (i = 0; i < count && pos < frames; i++, pos++)
         {

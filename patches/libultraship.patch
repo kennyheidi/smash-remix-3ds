@@ -14,7 +14,7 @@ index 42971d7..9059ed6 100644
      delete mRenderingApi;
      delete mWindowManagerApi;
 diff --git a/src/ship/window/gui/Gui.cpp b/src/ship/window/gui/Gui.cpp
-index ca7360b..6656bd1 100644
+index ca7360b..941234e 100644
 --- a/src/ship/window/gui/Gui.cpp
 +++ b/src/ship/window/gui/Gui.cpp
 @@ -194,6 +194,9 @@ void Gui::ImGuiWMInit() {
@@ -27,3 +27,19 @@ index ca7360b..6656bd1 100644
      switch (window->GetWindowBackend()) {
  #ifdef ENABLE_OPENGL
          case WindowBackend::FAST3D_SDL_OPENGL:
+@@ -386,6 +389,15 @@ void Gui::ImGuiWMNewFrame() {
+     switch (Context::GetInstance()->GetWindow()->GetWindowBackend()) {
+         case WindowBackend::FAST3D_SDL_OPENGL:
+         case WindowBackend::FAST3D_SDL_METAL:
++            {
++                // Every controller drives the menu, not only the first one, and also one that is plugged in later: the window
++                // loop leaves the "controller added" events to the control deck, so ImGui never sees them.
++                static int sMenuJoysticks = -1;
++                if (const int joysticks = SDL_NumJoysticks(); joysticks != sMenuJoysticks) {
++                    sMenuJoysticks = joysticks;
++                    ImGui_ImplSDL2_SetGamepadMode(ImGui_ImplSDL2_GamepadMode_AutoAll);
++                }
++            }
+             ImGui_ImplSDL2_NewFrame();
+             break;
+ #ifdef ENABLE_DX11

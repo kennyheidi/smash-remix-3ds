@@ -45,6 +45,8 @@ def install_extras():
     install_shantae()
     from install_ikea_stage import main as install_ikea_stage
     install_ikea_stage()
+    from install_kmart_stage import main as install_kmart_stage
+    install_kmart_stage()
     from fit_sizes import main as fit_sizes
     fit_sizes()
     # Robert's move restore rewrites the RAM image, so the EXTRA light-spark
@@ -74,7 +76,7 @@ def main():
     sources += [ROOT/'src/display_settings.c',ROOT/'src/io_worker.c']
     if args.bench:sources.append(ROOT/'src/bench_wraps.c')
     sources += [ROOT/'src/audio_pace.c',ROOT/'src/control_settings.c',ROOT/'src/control_input.c',ROOT/'src/control_game.c',ROOT/'src/robert_taunt.c',ROOT/'src/extra_fgm.c']
-    sources += [ROOT/'src/bottom_game.c',ROOT/'src/bottom_draw.c',ROOT/'src/bottom_3ds.c',ROOT/'src/prompt_3ds.c',ROOT/'src/port_menu_input.c',ROOT/'src/wallpaper.c',ROOT/'src/native_data.c',ROOT/'src/rom_setup.c',ROOT/'src/rom_patch.c',ROOT/'src/vpk0.c']
+    sources += [ROOT/'src/bottom_game.c',ROOT/'src/bottom_draw.c',ROOT/'src/bottom_3ds.c',ROOT/'src/prompt_3ds.c',ROOT/'src/port_menu_input.c',ROOT/'src/wallpaper.c',ROOT/'src/native_data.c',ROOT/'src/rom_setup.c',ROOT/'src/update_3ds.c',ROOT/'src/rom_patch.c',ROOT/'src/vpk0.c']
     if args.render:
         from prepare_render import main as prepare
         prepare()
@@ -90,9 +92,10 @@ def main():
         else:
             flags=[*ARCH,'-std=gnu11','-O2','-g','-D__3DS__','-DSSB_BRINGUP',
                    '-ffunction-sections','-fdata-sections',
-                   '-fshort-enums' if src.stem in ['platform_3ds','performance','render_device','gfx_citro3d','bottom_3ds','io_worker','heaps_3ds','port_menu_input'] else '-fno-short-enums',
+                   '-fshort-enums' if src.stem in ['platform_3ds','performance','render_device','gfx_citro3d','bottom_3ds','io_worker','heaps_3ds','port_menu_input','update_3ds'] else '-fno-short-enums',
                    '-I'+str(SDK/'libctru/include'),'-I'+str(UPSTREAM/'port'),
                    '-isystem',str(ARM/'arm-none-eabi/include')]
+        if src.stem=='update_3ds':flags += ['-isystem',str(SDK/'portlibs/3ds/include')]
         flags += ['-I'+str(ROOT/'include'),'-I'+str(ROOT/'renderer')]
         if args.render:flags += ['-DTARGET_N3DS','-DSSB_GRAPHICS']
         if args.release:flags += ['-DSSB_RELEASE']
@@ -117,9 +120,9 @@ def main():
     elf=out/('ssb64-'+variant+'.elf')
     cmd=[BIN/'ld.lld.exe','-T',layout,'--gc-sections','--emit-relocs','--error-limit=0',
          '-Map='+str(out/'ssb64-bringup.map'),libs/'3dsx_crt0.o',gcc/'crti.o',gcc/'crtbegin.o',
-         *objects,'-L'+str(SDK/'libctru/lib'),'-L'+str(libs),'-L'+str(gcc),
+         *objects,'-L'+str(SDK/'libctru/lib'),'-L'+str(SDK/'portlibs/3ds/lib'),'-L'+str(libs),'-L'+str(gcc),
          '--start-group',OUT/'libssb64-game.a',OUT/'libssb64-support.a',
-         '-lstdc++',*(['-lcitro3d'] if args.render else []),'-lctru','-lm','-lc','-lsysbase','-lgcc','--end-group',
+         '-lstdc++',*(['-lcitro3d'] if args.render else []),'-lcurl','-lmbedtls','-lmbedx509','-lmbedcrypto','-lz','-lctru','-lm','-lc','-lsysbase','-lgcc','--end-group',
          gcc/'crtend.o',gcc/'crtn.o','-o',elf]
     cmd+=['--wrap=abort','--wrap=threadCreate','--wrap=ftParamUpdatePlayerBattleStats','--wrap=lbCommonDrawSObjAttr']
     cmd+=['--wrap=ftCommonAttackLw4CheckInterruptSquat']

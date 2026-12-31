@@ -1,5 +1,5 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index ac0642e..f507d0a 100644
+index ac0642e..c1e37ba 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -353,6 +353,14 @@ add_custom_target(RegenerateRelocYamls
@@ -55,6 +55,683 @@ index ac0642e..f507d0a 100644
  if(SSB64_STAGE_CYCLE_DEMO)
      list(APPEND SSB64_COMPILE_DEFS PORT_STAGE_CYCLE_DEMO=1)
  endif()
+@@ -1023,6 +1039,7 @@ if (CMAKE_SYSTEM_NAME STREQUAL "Android")
+         $<TARGET_OBJECTS:ssb64_game>
+         port/coroutine_aarch64.S
+         port/coroutine_armv7.S
++        $<$<STREQUAL:${ANDROID_ABI},x86_64>:${CMAKE_CURRENT_SOURCE_DIR}/port/coroutine_x86_64.S>
+     )
+     set_target_properties(${PROJECT_NAME} PROPERTIES OUTPUT_NAME "main")
+ elseif(BATTLESHIP_UWP)
+@@ -1706,6 +1723,11 @@ if (CMAKE_SYSTEM_NAME STREQUAL "Android")
+         SSB64_ASSET_RECIPE_HASH=\"${SSB64_ASSET_RECIPE_HASH}\"
+         REGION_${SSB64_VERSION_UC}=1
+     )
++    if(SSB64_EXTRAS) # makes the data of the added fighters from the player's ROM (ExtrasBuilder.java); Torch has a vpk0_decode of its own
++        target_sources(torch_runner PRIVATE port/extras/rom_patch.c port/extras/vpk0.c)
++        set_source_files_properties(port/extras/rom_patch.c port/extras/vpk0.c PROPERTIES COMPILE_DEFINITIONS "vpk0_decode=romPatchUnpack;vpk0_decoded_size=romPatchUnpackedSize")
++        target_compile_definitions(torch_runner PRIVATE SSB64_EXTRAS=1)
++    endif()
+     set_target_properties(torch_runner PROPERTIES OUTPUT_NAME "torch_runner")
+ 
+     # Standalone ARM coroutine test (off by default — opt in for asm
+diff --git a/android/app/build.gradle.kts b/android/app/build.gradle.kts
+index 30751a8..7e882c8 100644
+--- a/android/app/build.gradle.kts
++++ b/android/app/build.gradle.kts
+@@ -50,7 +50,14 @@ val repoRoot = rootProject.projectDir.resolve("..").canonicalFile
+ // package id, label and archive name, so both can be installed side by side.
+ data class GameVersion(val applicationId: String, val label: String, val o2rName: String)
+ val ssb64Version = (project.findProperty("ssb64.version") as String?) ?: "remix"
+-val gameVersion = when (ssb64Version) {
++// -Pssb64.extras=true: the build with the added fighters and stages (SSB64_EXTRAS). A separate app that carries its game
++// data, so the APK is for the owner of the ROM only and must not be shared.
++val ssb64Extras = (project.findProperty("ssb64.extras") as String?) == "true"
++// -Pssb64.askRom=true: the same without that data. The app makes it on the phone from the player's ROM and rom.patch.
++val ssb64AskRom = ssb64Extras && (project.findProperty("ssb64.askRom") as String?) == "true"
++val gameVersion = if (ssb64Extras) {
++    GameVersion("io.github.kennyheidi.smashremixplus", "Smash Remix Plus", "BattleShip-Remix-Plus.o2r")
++} else when (ssb64Version) {
+     "remix" -> GameVersion("dev.lucasliet.battleship.remix", "BattleShip Remix", "BattleShip-Remix.o2r")
+     "us" -> GameVersion("com.jrickey.battleship", "BattleShip", "BattleShip.o2r")
+     else -> error("ssb64.version must be 'remix' or 'us' (got '$ssb64Version')")
+@@ -81,7 +88,7 @@ fun findGameArtifact(name: String): java.io.File {
+ // none of those contain Nintendo content, so they're safe in the APK.
+ val stagedAssetsDir = layout.buildDirectory.dir("generated/staged_assets")
+ 
+-val stageGameAssets = tasks.register<Copy>("stageGameAssets") {
++val stageGameAssets = tasks.register<Sync>("stageGameAssets") { // Sync, not Copy: game data of an earlier full build must not stay
+     description = "Stage f3d.o2r / config.yml / yamls into APK assets/"
+     group = "android"
+     into(stagedAssetsDir)
+@@ -89,6 +96,14 @@ val stageGameAssets = tasks.register<Copy>("stageGameAssets") {
+     // Resolved at task-config time so we fail before AGP even starts the
+     // merge — avoids a half-built APK with missing assets.
+     from(findGameArtifact("f3d.o2r"))
++    if (ssb64AskRom) {
++        from(findGameArtifact("rom.patch"))
++        from(findGameArtifact("reloc_paths.txt"))
++    } else if (ssb64Extras) {
++        from(findGameArtifact("BattleShip-Remix-Plus.o2r"))
++        from(findGameArtifact("BattleShip-Remix-Plus.o2r.recipe"))
++        from(findGameArtifact("BattleShip-Remix-Plus-Extras.o2r"))
++    }
+     from(repoRoot.resolve("config.yml"))
+     from(repoRoot.resolve("yamls")) {
+         into("yamls")
+@@ -137,6 +152,8 @@ android {
+         resValue("string", "app_name", gameVersion.label)
+         buildConfigField("String", "O2R_NAME", "\"${gameVersion.o2rName}\"")
+         buildConfigField("String", "SSB64_VERSION", "\"$ssb64Version\"")
++        buildConfigField("boolean", "EXTRAS", "$ssb64Extras")
++        buildConfigField("boolean", "ASK_ROM", "$ssb64AskRom")
+         // Default floor is Android 7.0 (API 24) — the lowest this codebase can
+         // build for on 32-bit ARM. libc++ <fstream> (pulled in via libultraship)
+         // calls ::fseeko/::ftello, which Bionic only declares at API >= 24 on
+@@ -172,6 +189,9 @@ android {
+                     "-DUSE_AUTO_VCPKG=OFF",
+                     "-DANDROID_STL=c++_shared",
+                     "-DSSB64_VERSION=$ssb64Version",
++                    "-DSSB64_EXTRAS=${if (ssb64Extras) "ON" else "OFF"}",
++                    "-DCMAKE_JOB_POOLS=compile=${(project.findProperty("ssb64.jobs") as String?) ?: "8"}",
++                    "-DCMAKE_JOB_POOL_COMPILE=compile",
+                 )
+                 // The asset generators need Pillow; the repo's venv has it.
+                 val venvPython = repoRoot.resolve(".toolchain/host/venv/bin/python")
+@@ -256,7 +276,7 @@ android {
+         // Keep our prebuilt SDL2's debug info in debug APKs so ndk-stack can
+         // symbolicate native crashes. release APK strips by default.
+         jniLibs {
+-            keepDebugSymbols += "**/*.so"
++            if (!ssb64Extras) keepDebugSymbols += "**/*.so" // the extras APK stays small; symbols are in app/.cxx
+         }
+         resources {
+             // libultraship and SDL2 each ship a META-INF — collide harmlessly,
+diff --git a/android/app/src/main/java/com/jrickey/battleship/AppUpdater.java b/android/app/src/main/java/com/jrickey/battleship/AppUpdater.java
+index 08fa913..4ff7c70 100644
+--- a/android/app/src/main/java/com/jrickey/battleship/AppUpdater.java
++++ b/android/app/src/main/java/com/jrickey/battleship/AppUpdater.java
+@@ -18,6 +18,10 @@ import java.io.OutputStream;
+ import java.net.HttpURLConnection;
+ import java.net.URL;
+ import java.nio.charset.StandardCharsets;
++import java.security.DigestInputStream;
++import java.security.MessageDigest;
++import java.security.NoSuchAlgorithmException;
++import java.util.Locale;
+ 
+ /**
+  * Self-updater of the Remix APK: reads the latest GitHub release of the fork, downloads its Android APK
+@@ -33,13 +37,20 @@ public final class AppUpdater {
+     private static final int CONNECT_TIMEOUT_MS = 5000;
+     private static final int READ_TIMEOUT_MS = 15000;
+ 
++    /** The build with the added fighters has a page of its own (docs/UPDATES.md): the newest version, and size, sum and place of its APK. */
++    private static final String EXTRAS_PAGE = "https://kennyheidi.github.io/smash-remix-3ds/update.txt";
++    private static final String EXTRAS_FILE = "apk";
++
+     /** A newer release with an APK for this app. */
+     public static final class Release {
+         public final String tag;
+         public final String apkUrl;
+         public final long apkSize;
++        /** What the APK has to sum up to, or null when the source names no sum. */
++        public final String sha256;
+ 
+-        Release(String tag, String apkUrl, long apkSize) {
++        Release(String tag, String apkUrl, long apkSize, String sha256) {
++            this.sha256 = sha256;
+             this.tag = tag;
+             this.apkUrl = apkUrl;
+             this.apkSize = apkSize;
+@@ -58,6 +69,9 @@ public final class AppUpdater {
+      * "v...", set by the release CI); dev and debug builds never update themselves.
+      */
+     public static boolean isUpdatableBuild() {
++        if (BuildConfig.EXTRAS) {
++            return BuildConfig.ASK_ROM && !BuildConfig.DEBUG;
++        }
+         return "remix".equals(BuildConfig.SSB64_VERSION)
+             && !BuildConfig.DEBUG
+             && BuildConfig.VERSION_NAME.startsWith("v");
+@@ -73,6 +87,9 @@ public final class AppUpdater {
+         if (!isUpdatableBuild()) {
+             return null;
+         }
++        if (BuildConfig.EXTRAS) {
++            return findExtrasUpdate();
++        }
+         try {
+             JSONObject release = new JSONObject(fetchText(LATEST_RELEASE_URL));
+             String tag = release.getString("tag_name");
+@@ -87,6 +104,42 @@ public final class AppUpdater {
+         }
+     }
+ 
++    private static Release findExtrasUpdate() {
++        try {
++            String[] lines = fetchText(EXTRAS_PAGE).split("\\r?\\n");
++            if (!lines[0].startsWith("smash-remix-update 1")) {
++                throw new IOException("not an update page");
++            }
++            String version = null;
++            for (String line : lines) {
++                String[] words = line.trim().split("\\s+");
++                if (words.length == 2 && words[0].equals("version")) {
++                    version = words[1];
++                }
++                if (words.length == 5 && words[0].equals("file") && words[1].equals(EXTRAS_FILE) && version != null
++                    && isNewer(version, BuildConfig.VERSION_NAME) && words[3].matches("[0-9a-f]{64}") && words[4].startsWith(DOWNLOAD_URL_PREFIX)) {
++                    return new Release(version, words[4], Long.parseLong(words[2]), words[3]);
++                }
++            }
++            Log.i(TAG, "No newer APK (page has " + version + ", this is " + BuildConfig.VERSION_NAME + ")");
++        } catch (IOException | RuntimeException e) {
++            Log.w(TAG, "Update check failed: " + e);
++        }
++        return null;
++    }
++
++    /** Compares versions like 1.0.10 number by number. */
++    static boolean isNewer(String there, String here) {
++        String[] a = there.split("\\."), b = here.split("\\.");
++        for (int i = 0; i < Math.max(a.length, b.length); i++) {
++            int x = i < a.length ? Integer.parseInt(a[i]) : 0, y = i < b.length ? Integer.parseInt(b[i]) : 0;
++            if (x != y) {
++                return x > y;
++            }
++        }
++        return false;
++    }
++
+     /**
+      * Downloads the release APK into an install session and commits it; the system install prompt
+      * follows through InstallStatusReceiver.
+@@ -121,7 +174,7 @@ public final class AppUpdater {
+                 Log.w(TAG, "Ignoring APK URL outside " + DOWNLOAD_URL_PREFIX + ": " + url);
+                 return null;
+             }
+-            return new Release(tag, url, asset.optLong("size", -1));
++            return new Release(tag, url, asset.optLong("size", -1), null);
+         }
+         Log.i(TAG, "Release " + tag + " has no " + APK_ASSET_NAME);
+         return null;
+@@ -132,8 +185,18 @@ public final class AppUpdater {
+         HttpURLConnection conn = open(release.apkUrl, "application/octet-stream");
+         try (InputStream in = conn.getInputStream();
+              OutputStream out = session.openWrite("base.apk", 0, release.apkSize)) {
+-            copyWithProgress(in, out, release.apkSize, listener);
++            MessageDigest sum = MessageDigest.getInstance("SHA-256");
++            copyWithProgress(new DigestInputStream(in, sum), out, release.apkSize, listener);
++            StringBuilder have = new StringBuilder();
++            for (byte b : sum.digest()) {
++                have.append(String.format(Locale.ROOT, "%02x", b));
++            }
++            if (release.sha256 != null && !release.sha256.contentEquals(have)) {
++                throw new IOException("the download is damaged");
++            }
+             session.fsync(out);
++        } catch (NoSuchAlgorithmException e) {
++            throw new IOException(e);
+         } finally {
+             conn.disconnect();
+         }
+diff --git a/android/app/src/main/java/com/jrickey/battleship/AssetExtractor.java b/android/app/src/main/java/com/jrickey/battleship/AssetExtractor.java
+index 5ada31e..5fb4239 100644
+--- a/android/app/src/main/java/com/jrickey/battleship/AssetExtractor.java
++++ b/android/app/src/main/java/com/jrickey/battleship/AssetExtractor.java
+@@ -72,6 +72,14 @@ public final class AssetExtractor {
+             // Top-level files. Order doesn't matter — they're independent.
+             copyAsset(am, "f3d.o2r",    new File(dst, "f3d.o2r"));
+             copyAsset(am, "config.yml", new File(dst, "config.yml"));
++            if (BuildConfig.EXTRAS && !BuildConfig.ASK_ROM) {
++                // This build brings its game data along (android/app/build.gradle.kts): never share it.
++                String base = BuildConfig.O2R_NAME;
++                copyAsset(am, base, new File(dst, base));
++                copyAsset(am, base + ".recipe", new File(dst, base + ".recipe"));
++                String extras = base.replace(".o2r", "-Extras.o2r");
++                copyAsset(am, extras, new File(dst, extras));
++            }
+ 
+             // yamls/ subtree — Torch reads these at extraction time to
+             // know the ROM's file table layout. Walk the asset directory
+@@ -155,7 +163,7 @@ public final class AssetExtractor {
+         try {
+             String have = new String(readAll(recipe), StandardCharsets.UTF_8).trim();
+             if (have.equals(RomImporter.assetRecipe())) {
+-                return true;
++                return !BuildConfig.ASK_ROM || ExtrasBuilder.isCurrent(ctx);
+             }
+             Log.i(TAG, "Game archive is outdated (recipe " + have + "), asking for the ROM again");
+         } catch (IOException ioe) {
+diff --git a/android/app/src/main/java/com/jrickey/battleship/BattleShipActivity.java b/android/app/src/main/java/com/jrickey/battleship/BattleShipActivity.java
+index 6a2f933..23ed92a 100644
+--- a/android/app/src/main/java/com/jrickey/battleship/BattleShipActivity.java
++++ b/android/app/src/main/java/com/jrickey/battleship/BattleShipActivity.java
+@@ -1,7 +1,11 @@
+ package com.jrickey.battleship;
+ 
+ import android.content.pm.ActivityInfo;
++import android.graphics.Color;
+ import android.os.Bundle;
++import android.view.WindowManager;
++import android.view.View;
++import android.os.Build;
+ import android.util.Log;
+ import android.view.InputDevice;
+ import android.view.KeyEvent;
+@@ -43,12 +47,58 @@ public class BattleShipActivity extends SDLActivity {
+         // Orientation is forced landscape via setRequestedOrientation() below,
+         // which intercepts SDLActivity's own request — no explicit call here.
+         super.onCreate(savedInstanceState);
++        // Test switches: adb (as root, the activity is not exported) may pass "NAME=VALUE;NAME=VALUE".
++        String env = getIntent() != null ? getIntent().getStringExtra("ssb64.env") : null;
++        if (env != null) {
++            for (String entry : env.split(";")) {
++                String[] pair = entry.split("=", 2);
++                if (pair.length == 2 && pair[0].startsWith("SSB64_")) nativeSetenv(pair[0], pair[1]);
++            }
++        }
++        if (startsFullscreen()) {
++            hideSystemBars(); // SDL's own request is only handled after the first layout
++        }
+         // Lay the touch overlay on top of SDL's GLES surface. Has to come
+         // after super.onCreate so SDLActivity has already installed its
+         // surface as the root content view.
+         TouchOverlay.install(this);
+     }
+ 
++    /**
++     * The build with the added fighters is always full screen, and from the first layout on: when the bars
++     * went away later, the strip they had covered at the bottom stayed black.
++     */
++    @Override
++    protected boolean startsFullscreen() {
++        return BuildConfig.EXTRAS;
++    }
++
++    private void hideSystemBars() {
++        getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
++        if (Build.VERSION.SDK_INT >= 28) {
++            WindowManager.LayoutParams attributes = getWindow().getAttributes();
++            attributes.layoutInDisplayCutoutMode =
++                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
++            getWindow().setAttributes(attributes);
++        }
++        // Android paints a black strip where the navigation bar would be when the player comes back to the game,
++        // unless the window has bar colors of its own.
++        getWindow().addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
++        getWindow().setNavigationBarColor(Color.TRANSPARENT);
++        getWindow().setStatusBarColor(Color.TRANSPARENT);
++        if (Build.VERSION.SDK_INT >= 29) {
++            getWindow().setNavigationBarContrastEnforced(false);
++        }
++        if (Build.VERSION.SDK_INT >= 30) {
++            // Otherwise the window shrinks for the bars each time the player comes back to the game.
++            getWindow().setDecorFitsSystemWindows(false);
++        }
++        getWindow().getDecorView().setSystemUiVisibility(
++            View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
++                | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
++                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
++    }
++
+     /**
+      * Lock the game to landscape.
+      *
+diff --git a/android/app/src/main/java/com/jrickey/battleship/BootActivity.java b/android/app/src/main/java/com/jrickey/battleship/BootActivity.java
+index 6432e69..01f2ff4 100644
+--- a/android/app/src/main/java/com/jrickey/battleship/BootActivity.java
++++ b/android/app/src/main/java/com/jrickey/battleship/BootActivity.java
+@@ -201,9 +201,28 @@ public class BootActivity extends ComponentActivity {
+             return;
+         }
+ 
++        // After an update with new data: the ROM the player gave before is still there.
++        if (BuildConfig.ASK_ROM && ExtrasBuilder.keptRom(this).isFile()) {
++            extractFromAbsolutePath(ExtrasBuilder.keptRom(this), false);
++            return;
++        }
++
+         showRomPicker();
+     }
+ 
++    private void keepRom(File staged) {
++        File kept = ExtrasBuilder.keptRom(this);
++        if (!staged.renameTo(kept)) {
++            try (java.io.InputStream in = new java.io.FileInputStream(staged);
++                 java.io.OutputStream out = new java.io.FileOutputStream(kept)) {
++                ExtrasBuilder.copy(in, out);
++            } catch (java.io.IOException e) {
++                Log.w(TAG, "Could not keep the ROM; the next update with new data asks for it again", e);
++                kept.delete();
++            }
++        }
++    }
++
+     /** Common extraction worker, called from both SAF result and dev shortcut. */
+     private void extractFromAbsolutePath(File romFile) {
+         extractFromAbsolutePath(romFile, false);
+@@ -230,7 +249,18 @@ public class BootActivity extends ComponentActivity {
+                 extDir.getAbsolutePath(),
+                 extDir.getAbsolutePath());
+ 
+-            if (deleteAfter && !romFile.delete()) {
++            if (rc == 0 && BuildConfig.ASK_ROM) {
++                runOnUi(() -> mStatus.setText("Making the added fighters and stages — this can take a minute…"));
++                String problem = ExtrasBuilder.build(getApplicationContext(), romFile);
++                if (problem == null && deleteAfter) {
++                    keepRom(romFile);
++                }
++                if (problem != null) {
++                    runOnUi(() -> showError("The added fighters and stages could not be made: " + problem));
++                    return;
++                }
++            }
++            if (deleteAfter && romFile.exists() && !romFile.delete()) {
+                 Log.w(TAG, "Could not delete staged ROM " + romFile);
+             }
+ 
+@@ -289,8 +319,9 @@ public class BootActivity extends ComponentActivity {
+             "Welcome!\n\n" +
+             "This app needs your own copy of " + supportedRomDescription() + " " +
+             "to extract its assets. The ROM is not distributed with the app.\n\n" +
+-            "After you pick the file, the assets stay on your device and the " +
+-            "ROM is discarded."
++            (BuildConfig.ASK_ROM
++                ? "The app keeps a private copy on this device, so that updates do not ask again. It is never sent anywhere."
++                : "After you pick the file, the assets stay on your device and the ROM is discarded.")
+         );
+         mPickButton.setVisibility(View.VISIBLE);
+     }
+diff --git a/android/app/src/main/java/com/jrickey/battleship/ExtrasBuilder.java b/android/app/src/main/java/com/jrickey/battleship/ExtrasBuilder.java
+new file mode 100644
+index 0000000..0d8b9e8
+--- /dev/null
++++ b/android/app/src/main/java/com/jrickey/battleship/ExtrasBuilder.java
+@@ -0,0 +1,217 @@
++package com.jrickey.battleship;
++
++import android.content.Context;
++import android.util.Log;
++
++import java.io.BufferedOutputStream;
++import java.io.BufferedReader;
++import java.io.ByteArrayOutputStream;
++import java.io.DataInputStream;
++import java.io.File;
++import java.io.FileInputStream;
++import java.io.FileOutputStream;
++import java.io.IOException;
++import java.io.InputStream;
++import java.io.InputStreamReader;
++import java.io.OutputStream;
++import java.io.RandomAccessFile;
++import java.nio.ByteBuffer;
++import java.nio.ByteOrder;
++import java.nio.charset.StandardCharsets;
++import java.util.ArrayList;
++import java.util.Arrays;
++import java.util.Collections;
++import java.util.List;
++import java.util.zip.Deflater;
++import java.util.zip.ZipEntry;
++import java.util.zip.ZipFile;
++import java.util.zip.ZipOutputStream;
++
++/**
++ * Makes the archive of the added fighters and stages on the phone, from the player's own ROM and rom.patch, so that
++ * the APK holds nothing of the ROM. Same steps as pc/make_extras.py: rom.patch gives the finished game data, and
++ * whatever differs from the archive Torch made goes into a second one that the game loads after it.
++ */
++final class ExtrasBuilder {
++    private static final String TAG = "ssb64.extras";
++    private static final String PATCH = "rom.patch";
++    private static final String PATHS = "reloc_paths.txt";
++    private static final int HEAD = 0x40;
++
++    private ExtrasBuilder() { }
++
++    static File archive(Context ctx) {
++        return new File(ctx.getExternalFilesDir(null), BuildConfig.O2R_NAME.replace(".o2r", "-Extras.o2r"));
++    }
++
++    /** The player's ROM, kept for updates that bring new data: outside of backups, and only this app can read it. */
++    static File keptRom(Context ctx) {
++        return new File(ctx.getNoBackupFilesDir(), "rom.z64");
++    }
++
++    /** Whether the archive was made from the rom.patch of this APK. */
++    static boolean isCurrent(Context ctx) {
++        File stamp = new File(archive(ctx).getPath() + ".id");
++        if (!archive(ctx).isFile() || !stamp.isFile()) {
++            return false;
++        }
++        try {
++            return new String(readAll(new FileInputStream(stamp)), StandardCharsets.UTF_8).trim().equals(patchId(ctx));
++        } catch (IOException e) {
++            return false;
++        }
++    }
++
++    /** The number rom.patch carries, and the version of this class's own work. */
++    private static String patchId(Context ctx) throws IOException {
++        byte[] head = new byte[12];
++        try (DataInputStream in = new DataInputStream(ctx.getAssets().open(PATCH))) {
++            in.readFully(head);
++        }
++        return "1:" + Integer.toHexString(ByteBuffer.wrap(head).order(ByteOrder.LITTLE_ENDIAN).getInt(8));
++    }
++
++    /** @return null, or what went wrong. */
++    static String build(Context ctx, File rom) {
++        File work = new File(ctx.getCacheDir(), "extras");
++        File out = archive(ctx);
++        File part = new File(out.getPath() + ".part");
++        try {
++            deleteTree(work);
++            if (!work.mkdirs()) {
++                return "no room in the cache folder";
++            }
++            File patch = new File(work, PATCH);
++            try (InputStream in = ctx.getAssets().open(PATCH); OutputStream o = new FileOutputStream(patch)) {
++                copy(in, o);
++            }
++            File data = new File(work, "data");
++            int error = applyRomPatch(patch.getPath(), rom.getPath(), data.getPath());
++            if (error != 0) {
++                return error == 4 ? "not enough storage space" : "the game data could not be made (code " + error + ")";
++            }
++            write(ctx, new File(ctx.getExternalFilesDir(null), BuildConfig.O2R_NAME), data, part);
++            if (!part.renameTo(out)) {
++                return "the finished archive could not be put in place";
++            }
++            try (OutputStream o = new FileOutputStream(out.getPath() + ".id")) {
++                o.write(patchId(ctx).getBytes(StandardCharsets.UTF_8));
++            }
++            return null;
++        } catch (IOException | RuntimeException e) {
++            Log.e(TAG, "Building the extras failed", e);
++            return String.valueOf(e.getMessage());
++        } finally {
++            part.delete();
++            deleteTree(work);
++        }
++    }
++
++    private static void write(Context ctx, File base, File data, File target) throws IOException {
++        List<String> paths = new ArrayList<>();
++        try (BufferedReader r = new BufferedReader(new InputStreamReader(ctx.getAssets().open(PATHS), StandardCharsets.UTF_8))) {
++            for (String line; (line = r.readLine()) != null; ) {
++                if (!line.isEmpty()) paths.add(line);
++            }
++        }
++        try (ZipFile zip = new ZipFile(base);
++             RandomAccessFile pak = new RandomAccessFile(new File(data, "reloc.pak"), "r");
++             ZipOutputStream out = new ZipOutputStream(new BufferedOutputStream(new FileOutputStream(target), 1 << 18))) {
++            out.setLevel(Deflater.BEST_SPEED);
++            byte[] relocHead = null;
++            List<? extends ZipEntry> entries = Collections.list(zip.entries());
++            for (ZipEntry e : entries) {
++                if (e.getName().startsWith("reloc_")) {
++                    relocHead = Arrays.copyOf(read(zip, e.getName()), HEAD);
++                    break;
++                }
++            }
++            byte[] table = new byte[16 + paths.size() * 20];
++            pak.readFully(table);
++            ByteBuffer rows = ByteBuffer.wrap(table).order(ByteOrder.LITTLE_ENDIAN);
++            if (relocHead == null || rows.getInt(12) != paths.size()) {
++                throw new IOException(rows.getInt(12) + " files in the pack, " + paths.size() + " in the table");
++            }
++            int count = 0;
++            for (int id = 0; id < paths.size(); id++) {
++                int row = 16 + id * 20;
++                int size = rows.getInt(row + 4);
++                int deps = rows.getInt(row + 8);
++                byte[] body = new byte[size + deps * 2];
++                pak.seek(rows.getInt(row) & 0xFFFFFFFFL);
++                pak.readFully(body);
++                ByteBuffer whole = ByteBuffer.allocate(HEAD + 12 + deps * 2 + 4 + size).order(ByteOrder.LITTLE_ENDIAN);
++                whole.put(relocHead).putInt(id).putShort(rows.getShort(row + 12)).putShort(rows.getShort(row + 14)).putInt(deps);
++                whole.put(body, size, deps * 2).putInt(size).put(body, 0, size);
++                byte[] have = zip.getEntry(paths.get(id)) != null ? read(zip, paths.get(id)) : null;
++                if (have == null || !Arrays.equals(have, whole.array())) {
++                    put(out, paths.get(id), whole.array());
++                    count++;
++                }
++            }
++            byte[] blobHead = Arrays.copyOf(read(zip, "remix/ram_image"), HEAD);
++            put(out, "remix/ram_image", blob(blobHead, new File(data, "remix/ram_image.bin")));
++            put(out, "remix/fighters", blob(blobHead, new File(data, "remix/fighters.bin")));
++            File[] audio = new File(data, "audio").listFiles((d, name) -> name.endsWith(".bin"));
++            if (audio == null) {
++                throw new IOException("no sounds");
++            }
++            for (File f : audio) {
++                String name = f.getName().substring(0, f.getName().length() - 4);
++                ZipEntry known = zip.getEntry("audio/" + name);
++                byte[] fresh = blob(known != null ? Arrays.copyOf(read(zip, known.getName()), HEAD) : blobHead, f);
++                if (known == null) {
++                    put(out, "extras/" + name, fresh);
++                } else if (!Arrays.equals(read(zip, known.getName()), fresh)) {
++                    put(out, known.getName(), fresh);
++                }
++            }
++            Log.i(TAG, count + " files differ from the ROM's");
++        }
++    }
++
++    private static byte[] blob(byte[] head, File f) throws IOException {
++        byte[] d = readAll(new FileInputStream(f));
++        return ByteBuffer.allocate(HEAD + 4 + d.length).order(ByteOrder.LITTLE_ENDIAN).put(head).putInt(d.length).put(d).array();
++    }
++
++    private static void put(ZipOutputStream out, String name, byte[] data) throws IOException {
++        out.putNextEntry(new ZipEntry(name));
++        out.write(data);
++        out.closeEntry();
++    }
++
++    private static byte[] read(ZipFile zip, String name) throws IOException {
++        return readAll(zip.getInputStream(zip.getEntry(name)));
++    }
++
++    private static byte[] readAll(InputStream from) throws IOException {
++        try (InputStream in = from) {
++            ByteArrayOutputStream bos = new ByteArrayOutputStream();
++            copy(in, bos);
++            return bos.toByteArray();
++        }
++    }
++
++    static void copy(InputStream in, OutputStream out) throws IOException {
++        byte[] buf = new byte[1 << 17];
++        for (int n; (n = in.read(buf)) > 0; ) {
++            out.write(buf, 0, n);
++        }
++    }
++
++    private static void deleteTree(File f) {
++        File[] inside = f.listFiles();
++        if (inside != null) {
++            for (File x : inside) deleteTree(x);
++        }
++        f.delete();
++    }
++
++    /** rom_patch.c, in libtorch_runner.so. 0 when every file came out right. */
++    private static native int applyRomPatch(String patch, String rom, String outDir);
++
++    static {
++        System.loadLibrary("torch_runner");
++    }
++}
+diff --git a/android/app/src/main/java/com/jrickey/battleship/UpdatePrompt.java b/android/app/src/main/java/com/jrickey/battleship/UpdatePrompt.java
+index 55cdd4a..94a20dc 100644
+--- a/android/app/src/main/java/com/jrickey/battleship/UpdatePrompt.java
++++ b/android/app/src/main/java/com/jrickey/battleship/UpdatePrompt.java
+@@ -55,7 +55,7 @@ final class UpdatePrompt {
+         }
+         new AlertDialog.Builder(mActivity)
+             .setTitle("Update available")
+-            .setMessage("BattleShip Remix " + release.tag + " is available (installed: "
++            .setMessage(mActivity.getString(R.string.app_name) + " " + release.tag + " is available (installed: "
+                 + BuildConfig.VERSION_NAME + "). Download and install it now?")
+             .setPositiveButton("Update", (d, w) -> install(release))
+             .setNegativeButton("Later", (d, w) -> mContinue.run())
+diff --git a/android/app/src/main/java/org/libsdl/app/SDLActivity.java b/android/app/src/main/java/org/libsdl/app/SDLActivity.java
+index 1017735..658a4d4 100644
+--- a/android/app/src/main/java/org/libsdl/app/SDLActivity.java
++++ b/android/app/src/main/java/org/libsdl/app/SDLActivity.java
+@@ -414,7 +414,7 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
+ 
+         setContentView(mLayout);
+ 
+-        setWindowStyle(false);
++        setWindowStyle(startsFullscreen());
+ 
+         getWindow().getDecorView().setOnSystemUiVisibilityChangeListener(this);
+ 
+@@ -943,6 +943,8 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
+         return mSingleton.sendCommand(COMMAND_CHANGE_TITLE, title);
+     }
+ 
++    protected boolean startsFullscreen() { return false; }
++
+     /**
+      * This method is called by SDL using JNI.
+      */
+diff --git a/port/android_torch_bridge.cpp b/port/android_torch_bridge.cpp
+index 79bb16c..839e021 100644
+--- a/port/android_torch_bridge.cpp
++++ b/port/android_torch_bridge.cpp
+@@ -624,6 +624,25 @@ Java_com_jrickey_battleship_RomImporter_extractO2R(
+     return result;
+ }
+ 
++#ifdef SSB64_EXTRAS
++int romPatchApply(const char *patch, const char *rom, const char *outDir, int (*progress)(uint64_t, uint64_t, const char *));
++
++/** ExtrasBuilder.applyRomPatch: the 3DS version's rom_patch.c. */
++JNIEXPORT jint JNICALL
++Java_com_jrickey_battleship_ExtrasBuilder_applyRomPatch(JNIEnv *env, jclass /*clazz*/, jstring patch, jstring rom, jstring out) {
++    const char *p = env->GetStringUTFChars(patch, nullptr);
++    const char *r = env->GetStringUTFChars(rom, nullptr);
++    const char *o = env->GetStringUTFChars(out, nullptr);
++    jint result = (p && r && o) ? romPatchApply(p, r, o, nullptr) : -1;
++
++    LOGI("applyRomPatch: %d", result);
++    if (p) env->ReleaseStringUTFChars(patch, p);
++    if (r) env->ReleaseStringUTFChars(rom, r);
++    if (o) env->ReleaseStringUTFChars(out, o);
++    return result;
++}
++#endif
++
+ /**
+  * Java signature: public static native String assetRecipe();
+  *
 diff --git a/port/audio/audio_dma.c b/port/audio/audio_dma.c
 index a809cc1..efc91b2 100644
 --- a/port/audio/audio_dma.c
@@ -338,13 +1015,17 @@ index 9cdf826..5aab3e6 100644
  
  /* ================================================================== */
 diff --git a/port/enhancements/ClassicCoop.cpp b/port/enhancements/ClassicCoop.cpp
-index ceab011..b337803 100644
+index ceab011..961c279 100644
 --- a/port/enhancements/ClassicCoop.cpp
 +++ b/port/enhancements/ClassicCoop.cpp
-@@ -12,9 +12,15 @@ namespace ssb64 {
+@@ -12,9 +12,19 @@ namespace ssb64 {
              return "gEnhancements.ClassicCoopFriendlyFire";
          }
  
++        const char* KeepHighScoresCVarName() {
++            return "gEnhancements.KeepHighScores";
++        }
++
 +        const char* P1IsCpuCVarName() {
 +            return "gEnhancements.P1IsCpu";
 +        }
@@ -358,16 +1039,21 @@ index ceab011..b337803 100644
              return false;
  #else
              return true;
-@@ -59,3 +65,7 @@ extern "C" int port_classic_coop_friendly_fire(void) {
+@@ -59,3 +69,12 @@ extern "C" int port_classic_coop_friendly_fire(void) {
  extern "C" void port_classic_coop_set_context(int active) {
      sClassicCoopContext = active != 0;
  }
++
++// The 1P records stay on whatever options are changed. The character select and the save of a record ask for it.
++extern "C" int port_enhancement_keep_high_scores(void) {
++    return CVarGetInteger(ssb64::enhancements::KeepHighScoresCVarName(), 0) != 0;
++}
 +
 +extern "C" int port_enhancement_p1_is_cpu(void) {
 +    return CVarGetInteger(ssb64::enhancements::P1IsCpuCVarName(), 0) != 0;
 +}
 diff --git a/port/enhancements/enhancements.h b/port/enhancements/enhancements.h
-index 75d3a87..2ce54aa 100644
+index 75d3a87..93b5313 100644
 --- a/port/enhancements/enhancements.h
 +++ b/port/enhancements/enhancements.h
 @@ -85,6 +85,7 @@ int port_enhancement_classic_coop(void);
@@ -378,9 +1064,11 @@ index 75d3a87..2ce54aa 100644
  
  #ifdef __cplusplus
  }
-@@ -111,6 +112,7 @@ const char* CpuLevel9CVarName();
+@@ -110,7 +111,9 @@ const char* SkipResultsScreenCVarName();
+ const char* CpuLevel9CVarName();
  const char* ClassicCoopCVarName();
  const char* ClassicCoopFriendlyFireCVarName();
++const char* KeepHighScoresCVarName();
  bool ClassicCoopDefault();
 +const char* P1IsCpuCVarName();
  const char* ShuffleMusicCVarName();
@@ -450,11 +1138,125 @@ index 0000000..87fe83b
 +uint8_t *nativeLoadData(const char *relative, size_t *size);
 +
 +#endif
+diff --git a/port/gui/Menu.cpp b/port/gui/Menu.cpp
+index e5cf35a..307d0cf 100644
+--- a/port/gui/Menu.cpp
++++ b/port/gui/Menu.cpp
+@@ -774,7 +774,11 @@ void Menu::DrawElement() {
+ 
+     ImGui::PushFont(standardLargest);
+     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(10.0f, 8.0f));
++#ifdef SSB64_EXTRAS
++    std::string headerIndex = CVarGetString(headerCvar, "Controllers");
++#else
+     std::string headerIndex = CVarGetString(headerCvar, "Settings");
++#endif
+     ImVec2 pos = window->DC.CursorPos;
+     float centerX = pos.x + windowWidth / 2 - (style.ItemSpacing.x * (menuEntries.size() + 1));
+     std::vector<ImVec2> headerSizes;
 diff --git a/port/gui/PortMenu.cpp b/port/gui/PortMenu.cpp
-index 222b34e..bb2e1c8 100644
+index 222b34e..2032e99 100644
 --- a/port/gui/PortMenu.cpp
 +++ b/port/gui/PortMenu.cpp
-@@ -2160,7 +2160,8 @@ void PortMenu::AddMenuAbout() {
+@@ -5,6 +5,12 @@
+ //   https://github.com/HarbourMasters/Shipwright
+ // Licensed under the MIT License; see LICENSE at repository root.
+ 
++#ifdef REGION_REMIX
++#include <cstdint>
++#include "remix/remix_port_version.h"
++extern "C" int32_t gmRemixMatchResetRequest(void);
++extern "C" int32_t gmRemixMatchKoAllRequest(void);
++#endif
+ #include "remix/remix_debug.h"
+ #include "remix/remix_modes.h"
+ #include "remix/remix_player_panel.h"
+@@ -1237,6 +1243,13 @@ void PortMenu::AddMenuSettings() {
+                               "original 1P mode's CPU ally could. Off by default; takes effect "
+                               "from the next stage.")
+                      .DefaultValue(false));
++#ifdef REGION_REMIX
++    AddWidget(path, "Keep High Scores On", WIDGET_CVAR_CHECKBOX)
++        .CVar(ssb64::enhancements::KeepHighScoresCVarName())
++        .RaceDisable(false)
++        .Options(CheckboxOptions().Tooltip("1P records are saved whatever options are changed. Without it, options that make the "
++                                           "game easier or harder show \"High Scores Disabled\"."));
++#endif
+     AddWidget(path, "Skip Results Screen", WIDGET_CVAR_CHECKBOX)
+         .CVar(ssb64::enhancements::SkipResultsScreenCVarName())
+         .RaceDisable(false)
+@@ -1254,6 +1267,18 @@ void PortMenu::AddMenuSettings() {
+         .RaceDisable(false)
+         .Options(CheckboxOptions().Tooltip("Allows the player to pick a custom BGM track after the stage selection screen (music shuffling is ignored if this is turned on)."));
+ 
++#ifdef REGION_REMIX
++    AddWidget(path, "Match", WIDGET_SEPARATOR_TEXT);
++    AddWidget(path, "Reset the match", WIDGET_BUTTON)
++        .RaceDisable(false)
++        .Options(ButtonOptions().Tooltip("Starts the running match or stage again, for when it got stuck."))
++        .Callback([](WidgetInfo&) { gmRemixMatchResetRequest(); });
++    AddWidget(path, "Cheat: KO everyone", WIDGET_BUTTON)
++        .RaceDisable(false)
++        .Options(ButtonOptions().Tooltip("Every fighter on screen loses one stock at once, in any mode. The run sets no high score then."))
++        .Callback([](WidgetInfo&) { gmRemixMatchKoAllRequest(); });
++#endif
++
+     // --- Other ---
+     AddWidget(path, "Other", WIDGET_SEPARATOR_TEXT);
+         AddWidget(path, "Disable HUD", WIDGET_CVAR_CHECKBOX)
+@@ -1262,9 +1287,17 @@ void PortMenu::AddMenuSettings() {
+         .Options(CheckboxOptions().Tooltip("Disables the in-game HUD. Note that some icons will still be visible (e.g. CPU icons in 1P Mode on the top-left.)"));
+ 
+     // --- Input customization ---
++#ifdef SSB64_EXTRAS
++    // The controller pages have a tab of their own, the first one (AddMenuElements).
++    const char* controllerSection = "Controllers";
++    AddMenuEntry(controllerSection, CVAR_SETTING("Menu.ControllersSidebarSection"));
++#else
++    const char* controllerSection = "Settings";
++#endif
++    path.sectionName = controllerSection;
+     path.sidebarName = "Input Mappings";
+     path.column = SECTION_COLUMN_1;
+-    AddSidebarEntry("Settings", "Input Mappings", 1);
++    AddSidebarEntry(controllerSection, "Input Mappings", 1);
+ 
+ #if defined(__ANDROID__)
+     AddWidget(path, "Touch Controls", WIDGET_SEPARATOR_TEXT);
+@@ -1290,9 +1323,9 @@ void PortMenu::AddMenuSettings() {
+         .Options(WindowButtonOptions().Tooltip("Toggles the controller configuration window."));
+ 
+     // --- Controls sidebar: per-player input remapping ---
+-    path.sidebarName = "Control Enhancements";
++    path.sidebarName = "Enhancements"; /* the longer name does not fit the side bar */
+     path.column = SECTION_COLUMN_1;
+-    AddSidebarEntry("Settings", "Control Enhancements", 1);
++    AddSidebarEntry(controllerSection, "Enhancements", 1);
+ 
+     for (int p = 0; p < PORT_ENHANCEMENT_MAX_PLAYERS; ++p) {
+         const std::string playerLabel = fmt::format("Player {}", p + 1);
+@@ -1356,6 +1389,7 @@ void PortMenu::AddMenuSettings() {
+     }
+ 
+     // --- Audio ---
++    path.sectionName = "Settings";
+     path.sidebarName = "Audio";
+     path.column = SECTION_COLUMN_1;
+     AddSidebarEntry("Settings", "Audio", 1);
+@@ -2127,6 +2161,12 @@ void PortMenu::AddMenuAbout() {
+     WidgetPath path = { "About", "Build", SECTION_COLUMN_1 };
+     AddSidebarEntry("About", "Build", 1);
+     AddWidget(path, "About", WIDGET_SEPARATOR_TEXT);
++#ifdef SSB64_EXTRAS
++    AddWidget(path, "Smash Remix Plus, version " REMIX_PORT_VERSION, WIDGET_TEXT);
++    AddWidget(path, "Lead prompter/Ideas Person: Izzi/KennyHeidi", WIDGET_TEXT);
++    AddWidget(path, "Tester/Redditor: Justinbug", WIDGET_TEXT);
++    AddWidget(path, "Funder of project: LinkTheQuagMaster", WIDGET_TEXT);
++#endif
+     AddWidget(path, "Version: " + std::string(BATTLESHIP_CURRENT_VERSION), WIDGET_TEXT);
+ #ifdef REGION_REMIX
+     AddWidget(path, "BattleShip Remix", WIDGET_TEXT);
+@@ -2160,7 +2200,8 @@ void PortMenu::AddMenuAbout() {
      AddWidget(path, "MickleMoose: C Modding Toolkit Developer", WIDGET_TEXT);
      AddWidget(path, "Zorkats: C Modding Documentation", WIDGET_TEXT);
  
@@ -464,11 +1266,64 @@ index 222b34e..bb2e1c8 100644
      // BUILT-IN UPDATER — hidden on Android. App updates come through the
      // Play Store on mobile; a curl-driven GitHub-releases updater can't
      // replace a system-managed installation, and the curl shell-out
+@@ -2254,6 +2295,10 @@ void PortMenu::AddMenuElements() {
+     AddMenuMods();
+ #endif
+     AddMenuAbout();
++#ifdef SSB64_EXTRAS
++    menuOrder.erase(std::find(menuOrder.begin(), menuOrder.end(), "Controllers"));
++    menuOrder.insert(menuOrder.begin(), "Controllers");
++#endif
+ 
+     if (CVarGetInteger(CVAR_SETTING("Menu.SidebarSearch"), 0)) {
+         InsertSidebarSearch();
 diff --git a/port/port.cpp b/port/port.cpp
-index c2ef631..24058fe 100644
+index c2ef631..1a27fcd 100644
 --- a/port/port.cpp
 +++ b/port/port.cpp
-@@ -1000,7 +1000,7 @@ static int PortInitImpl(int argc, char* argv[]) {
+@@ -760,8 +760,32 @@ static int PortInitImpl(int argc, char* argv[]) {
+ 	port_log("SSB64: Logging OK\n");
+ 
+ 	if (!sContext->InitConfiguration()) { port_log("SSB64: InitConfiguration failed\n"); return 1; }
++#if defined(SSB64_EXTRAS) && !defined(__ANDROID__)
++	/* The menus are cramped in the usual 640x480. A size the player left the window at is kept. */
++	if (auto conf = sContext->GetConfig(); conf->GetInt("Window.Width", 0) == 0) {
++		conf->SetInt("Window.Width", 1200);
++		conf->SetInt("Window.Height", 900);
++		conf->Save();
++		conf->Reload(); /* reads see only what was loaded */
++	}
++#endif
++#if defined(SSB64_EXTRAS) && defined(__ANDROID__)
++	/* Without it Android's status and navigation bars stay over the game. */
++	if (auto conf = sContext->GetConfig(); !conf->GetBool("Window.Fullscreen.Enabled", false)) {
++		conf->SetBool("Window.Fullscreen.Enabled", true);
++		conf->Save();
++		conf->Reload();
++	}
++#endif
+ 	if (!sContext->InitConsoleVariables()) { port_log("SSB64: InitConsoleVariables failed\n"); return 1; }
+ 	port_log("SSB64: Config + CVars OK\n");
++#if defined(SSB64_EXTRAS) && defined(__ANDROID__)
++	/* A phone is far wider than 16:9: widescreen would stretch the menus flat, and 4:3 leaves the touch buttons
++	 * mostly beside the picture. A value the player chose is kept. */
++	if (auto cv = sContext->GetConsoleVariables(); cv->Get(ssb64::enhancements::WidescreenCVarName()) == nullptr) {
++		cv->SetInteger(ssb64::enhancements::WidescreenCVarName(), 0);
++	}
++#endif
+ 
+ #ifdef BATTLESHIP_UWP
+ 	// Xbox is controller-first. Set this before the first ImGui frame so
+@@ -773,7 +797,7 @@ static int PortInitImpl(int argc, char* argv[]) {
+ 	sContext->GetConfig()->SetString("Window.Backend.Name", "DirectX 11");
+ #endif
+ 
+-#if defined(__SWITCH__) || defined(__PS5__)
++#if defined(__SWITCH__) || defined(__PS5__) || defined(SSB64_EXTRAS)
+ 	/* No keyboard on the console: Minus (ImGuiKey_GamepadBack) only opens the port menu, and its Quit
+ 	 * button, when controller navigation is on. Keep a value the player already saved. */
+ 	if (sContext->GetConsoleVariables()->GetInteger("gControlNav", -1) < 0) {
+@@ -1000,7 +1024,7 @@ static int PortInitImpl(int argc, char* argv[]) {
  			port_log("SSB64: attaching Port menu ...\n");
  			auto portMenu = std::make_shared<ssb64::PortMenu>();
  			gui->SetMenu(portMenu);
@@ -477,7 +1332,7 @@ index c2ef631..24058fe 100644
  			gui->AddGuiWindow(ssb64::MakeUpdatePopupWindow());
  #endif
  			port_log("SSB64: Port menu attached\n");
-@@ -1136,6 +1136,15 @@ static int PortInitImpl(int argc, char* argv[]) {
+@@ -1136,6 +1160,15 @@ static int PortInitImpl(int argc, char* argv[]) {
  			port_log("SSB64: AddArchive failed for %s\n", ssb64o2r.c_str());
  			return 1;
  		}
@@ -493,6 +1348,64 @@ index c2ef631..24058fe 100644
  		port_log("SSB64: game archive registered (t=%.0f ms)\n", port_log_uptime_ms());
  	}
  
+@@ -1858,6 +1891,12 @@ int main(int argc, char* argv[]) {
+ 					gui->SaveConsoleVariablesNextFrame();
+ 				}
+ 			}
++#if defined(SSB64_EXTRAS) && !defined(__ANDROID__)
++			/* Nothing in the game itself mentions the port menu. */
++			if (auto gui = sContext->GetWindow()->GetGui(); gui && !gui->GetMenuOrMenubarVisible()) {
++				gui->GetGameOverlay()->TextDrawNotification(25.0f, true, "Esc or Back/Select: controllers and settings");
++			}
++#endif
+ 			firstRunHintShown = true;
+ 		}
+ 		if (maxFrames > 0 && frame >= maxFrames) {
+diff --git a/port/port_input_script.cpp b/port/port_input_script.cpp
+index 611c09c..9cdb66a 100644
+--- a/port/port_input_script.cpp
++++ b/port/port_input_script.cpp
+@@ -6,6 +6,7 @@
+ 
+ #include <cstdint>
+ #include <cstdlib>
++#include <cstring>
+ #include <fstream>
+ #include <map>
+ #include <sstream>
+@@ -106,9 +107,32 @@ void loadScriptOnce()
+ 
+ } /* namespace */
+ 
++extern "C" int gmRemixMatchKoAllRequest(void);
++extern "C" int gmRemixMatchResetRequest(void);
++
++/* Test hooks: SSB64_KO_ALL_AT and SSB64_MATCH_RESET_AT press those menu buttons at the listed frames ("600,900"). */
++static bool isListed(const char *name, int frame)
++{
++    const char *list = std::getenv(name);
++    while (list != nullptr && *list != '\0') {
++        if (std::atoi(list) == frame) {
++            return true;
++        }
++        list = std::strchr(list, ',');
++        list = (list != nullptr) ? list + 1 : nullptr;
++    }
++    return false;
++}
++
+ extern "C" void port_input_script_tick(void)
+ {
+     sFrame++;
++    if (isListed("SSB64_KO_ALL_AT", sFrame)) {
++        port_log("SSB64: KO everyone: %d\n", gmRemixMatchKoAllRequest());
++    }
++    if (isListed("SSB64_MATCH_RESET_AT", sFrame)) {
++        port_log("SSB64: match reset: %d\n", gmRemixMatchResetRequest());
++    }
+ }
+ 
+ extern "C" int port_input_script_override(int port, unsigned short *button, signed char *stick_x, signed char *stick_y)
 diff --git a/port/remix/remix_action_bind.h b/port/remix/remix_action_bind.h
 index 8926235..94a8c01 100644
 --- a/port/remix/remix_action_bind.h
@@ -561,7 +1474,7 @@ index 8a868c7..16dfa65 100644
  };
 diff --git a/port/remix/remix_added_fighters.h b/port/remix/remix_added_fighters.h
 new file mode 100644
-index 0000000..a28bd2c
+index 0000000..2cccee1
 --- /dev/null
 +++ b/port/remix/remix_added_fighters.h
 @@ -0,0 +1,172 @@
@@ -701,7 +1614,7 @@ index 0000000..a28bd2c
 +{
 +    static const RemixSkin sSkins[] =
 +    {
-+        { 0x62, 1, 0x289B0, 0xE190, "GEX",       60.0f, 1.0f,  160.0f },
++        { 0x62, 1, 0x289B0, 0xEF10, "GOOGLE",    20.0f, 0.78f, 175.0f },
 +        { 0x62, 2, 0x28E84, 0xE3D0, "MICROSOFT", 20.0f, 0.62f, 180.0f }
 +    };
 +    size_t i;
@@ -1007,6 +1920,36 @@ index 0000000..519e8ee
 +#define IKEA_STAGE_EMBLEM 0x11e10
 +
 +#endif
+diff --git a/port/remix/remix_kmart_stage.h b/port/remix/remix_kmart_stage.h
+new file mode 100644
+index 0000000..884f0b1
+--- /dev/null
++++ b/port/remix/remix_kmart_stage.h
+@@ -0,0 +1,10 @@
++/* Written by tools/install_kmart_stage.py. */
++#ifndef REMIX_KMART_STAGE_H
++#define REMIX_KMART_STAGE_H
++
++#define KMART_STAGE_FILE 0x189e
++#define KMART_STAGE_HEADER 0x14
++#define KMART_STAGE_ICON 0x3e078
++#define KMART_STAGE_EMBLEM 0x12468
++
++#endif
+diff --git a/port/remix/remix_port_version.h b/port/remix/remix_port_version.h
+new file mode 100644
+index 0000000..b525166
+--- /dev/null
++++ b/port/remix/remix_port_version.h
+@@ -0,0 +1,8 @@
++#ifndef REMIX_PORT_VERSION_H
++#define REMIX_PORT_VERSION_H
++
++/* Version of this port with the added fighters and stages; Smash Remix itself keeps its own number. The 3DS packages, the
++ * AppImage and the APK read it from here too (REMIX_PORT_VERSION in the packaging scripts). */
++#define REMIX_PORT_VERSION "1.0.1"
++
++#endif
 diff --git a/port/remix/remix_ram_image.cpp b/port/remix/remix_ram_image.cpp
 index 1d45084..7afd55b 100644
 --- a/port/remix/remix_ram_image.cpp
@@ -1207,10 +2150,10 @@ index 73df903..f02f995 100644
 -    { 96, "Poly Crash" },
 +    { 96, "Pichu" },
 diff --git a/port/resource/RelocFileTable.remix.cpp b/port/resource/RelocFileTable.remix.cpp
-index b97b343..42bcb79 100644
+index b97b343..19b84a9 100644
 --- a/port/resource/RelocFileTable.remix.cpp
 +++ b/port/resource/RelocFileTable.remix.cpp
-@@ -5465,4 +5465,850 @@ const char* const gRelocFileTable[RELOC_FILE_COUNT] = {
+@@ -5465,4 +5465,853 @@ const char* const gRelocFileTable[RELOC_FILE_COUNT] = {
  	"reloc_misc/file_5452", /* 5452 */
  	"reloc_misc/file_5453", /* 5453 */
  	"reloc_misc/file_5454", /* 5454 */
@@ -2060,16 +3003,19 @@ index b97b343..42bcb79 100644
 +	"reloc_ikea/file_6298", /* 6298 */
 +	"reloc_ikea/file_6299", /* 6299 */
 +	"reloc_ikea/file_6300", /* 6300 */
++	"reloc_kmart/file_6301", /* 6301 */
++	"reloc_kmart/file_6302", /* 6302 */
++	"reloc_kmart/file_6303", /* 6303 */
  };
 diff --git a/port/resource/RelocFileTable.remix.h b/port/resource/RelocFileTable.remix.h
-index d1d9517..056717a 100644
+index d1d9517..5226b82 100644
 --- a/port/resource/RelocFileTable.remix.h
 +++ b/port/resource/RelocFileTable.remix.h
 @@ -1,6 +1,6 @@
  #pragma once
  
 -#define RELOC_FILE_COUNT 5455
-+#define RELOC_FILE_COUNT 6301
++#define RELOC_FILE_COUNT 6304
  
  #ifdef __cplusplus
  extern "C" {

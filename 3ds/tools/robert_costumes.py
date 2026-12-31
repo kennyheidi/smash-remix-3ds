@@ -330,10 +330,10 @@ def write_clip(source, name):
 def main():
     write_clip(STAR_KO, 'microsoft_star_ko.bin')
     write_clip(SELECT, 'robert_select.bin')
-    # The C side knows these two by number: remixSkin in remix_added_fighters.h (Gex, 1)
+    # The C side knows these two by number: remixSkin in remix_added_fighters.h (Google, 1)
     # and ROBERT_MICROSOFT_COSTUME in ftremixrobert.c (2).
     files = sorted(SKINS.glob('*.png'))
-    for place, name in enumerate(('gex', 'microsoft')):
+    for place, name in enumerate(('google', 'microsoft')):
         found = [f for f in files if f.stem.lower().endswith(name)]
         if not found:
             raise SystemExit(f'{SKINS} needs a skin named {name}')

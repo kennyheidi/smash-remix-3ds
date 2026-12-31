@@ -167,7 +167,7 @@ index 7f43454..ef3d79c 100644
                      if (attr->is_have_attack11)
                      {
 diff --git a/src/ft/ftcommon/ftcommonattackair.c b/src/ft/ftcommon/ftcommonattackair.c
-index e7ff00c..a4687cc 100644
+index e7ff00c..e1d34ae 100644
 --- a/src/ft/ftcommon/ftcommonattackair.c
 +++ b/src/ft/ftcommon/ftcommonattackair.c
 @@ -2,6 +2,8 @@
@@ -190,15 +190,54 @@ index e7ff00c..a4687cc 100644
      if (ftRemixCrashAttackAirLwProcHit(fighter_gobj) != FALSE)
      {
          return;
-@@ -49,6 +55,8 @@ void ftCommonAttackAirLwProcUpdate(GObj *fighter_gobj)
+@@ -49,6 +55,9 @@ void ftCommonAttackAirLwProcUpdate(GObj *fighter_gobj)
      FTStruct *fp = ftGetStruct(fighter_gobj);
  
  #ifdef REGION_REMIX
 +    ftRemixShantaeAttackAirLwUpdate(fighter_gobj);
++    ftRemixGexAttackAirLwUpdate(fighter_gobj);
 +
      if (ftRemixLinkSharedIsLinkFamily(fp))
  #else
      if ((fp->fkind == nFTKindLink) || (fp->fkind == nFTKindNLink))
+diff --git a/src/ft/ftcommon/ftcommonattackdash.c b/src/ft/ftcommon/ftcommonattackdash.c
+index 2196f1e..6bb7949 100644
+--- a/src/ft/ftcommon/ftcommonattackdash.c
++++ b/src/ft/ftcommon/ftcommonattackdash.c
+@@ -1,6 +1,9 @@
+ #include <ft/fighter.h>
+ #include <it/item.h>
+ #include "ft/ftremix/ftremixhooks.h"
++#ifdef REGION_REMIX
++#include "remix/remix_added_fighters.h"
++#endif
+ 
+ // // // // // // // // // // // //
+ //                               //
+@@ -8,10 +11,23 @@
+ //                               //
+ // // // // // // // // // // // //
+ 
++#ifdef REGION_REMIX
++static void ftCommonAttackDashShantaeProcInterrupt(GObj *fighter_gobj)
++{
++    ftRemixShantaeAttackDashCheckShield(fighter_gobj);
++}
++#endif
++
+ // 0x8014F670
+ void ftCommonAttackDashSetStatus(GObj *fighter_gobj)
+ {
+     ftMainSetStatus(fighter_gobj, nFTCommonStatusAttackDash, 0.0F, 1.0F, FTSTATUS_PRESERVE_NONE);
++#ifdef REGION_REMIX
++    if (ftGetStruct(fighter_gobj)->fkind == REMIX_SHANTAE)
++    {
++        ftGetStruct(fighter_gobj)->proc_interrupt = ftCommonAttackDashShantaeProcInterrupt;
++    }
++#endif
+ }
+ 
+ // 0x8014F69C - Also checks LightThrowDash and ItemSwingDash
 diff --git a/src/ft/ftcommon/ftcommonattackhi4.c b/src/ft/ftcommon/ftcommonattackhi4.c
 index bfa38fc..52b189e 100644
 --- a/src/ft/ftcommon/ftcommonattackhi4.c
@@ -472,6 +511,117 @@ index 5ac679c..82200b4 100644
 -    ftMainSetStatus(fighter_gobj, fp->status_id + (nFTCommonStatusLandingAirEnd - nFTCommonStatusLandingAirStart), 0.0F, 1.0F, FTSTATUS_PRESERVE_NONE);
 +    ftMainSetStatus(fighter_gobj, fp->status_id + (nFTCommonStatusLandingAirEnd - nFTCommonStatusLandingAirStart), 0.0F, ftRemixRobertAirLandingSpeed(fp), FTSTATUS_PRESERVE_NONE);
  }
+diff --git a/src/ft/ftcommon/ftcommonsleep.c b/src/ft/ftcommon/ftcommonsleep.c
+index 0409df6..067ae1d 100644
+--- a/src/ft/ftcommon/ftcommonsleep.c
++++ b/src/ft/ftcommon/ftcommonsleep.c
+@@ -14,6 +14,78 @@ extern void *func_800269C0_275C0(u16 id);
+ //                               //
+ // // // // // // // // // // // //
+ 
++#ifdef PORT
++/*
++ * Taking a stock from the partner of a 1P Game run (co-op). The run has no team stock rules, so the partner is named directly.
++ * Returns the port to take from, or -1. The partner keeps its last life, like in a team battle.
++ */
++static s32 ftCommonSleepGetCoopDonor(FTStruct *fp)
++{
++    s32 donor;
++
++    if (!(gSCManagerBattleState->game_rules & SCBATTLE_GAMERULE_1PGAME) || (sc1PManagerIsCoopActive() == FALSE) || (gSCManagerBattleState->game_status != nSCBattleGameStatusGo))
++    {
++        return -1;
++    }
++    if (fp->player == gSCManagerSceneData.player)
++    {
++        donor = gSCManagerSceneData.coop_player2;
++    }
++    else if (fp->player == gSCManagerSceneData.coop_player2)
++    {
++        donor = gSCManagerSceneData.player;
++    }
++    else return -1;
++
++    if ((gSCManagerBattleState->players[donor].pkind == nFTPlayerKindNot) || (gSCManagerBattleState->players[donor].stock_count <= 0) ||
++        (gSCManagerBattleState->players[donor].fighter_gobj == NULL))
++    {
++        return -1;
++    }
++    return donor;
++}
++
++/* The partner's stock flies over, and the fighter comes back when it arrives. */
++static void ftCommonSleepCoopProcUpdate(GObj *fighter_gobj)
++{
++    FTStruct *fp = ftGetStruct(fighter_gobj);
++    s32 donor;
++
++    if (fp->status_vars.common.sleep.stock_steal_wait != 0)
++    {
++        fp->status_vars.common.sleep.stock_steal_wait--;
++
++        if (fp->status_vars.common.sleep.stock_steal_wait == 0)
++        {
++            fp->stock_count = 0;
++            gSCManagerBattleState->players[fp->player].stock_count = 0;
++
++            ftCommonRebirthDownSetStatus(fighter_gobj);
++        }
++        return;
++    }
++    if ((fp->pkind != nFTPlayerKindMan) || !(gSYControllerDevices[fp->player].button_tap & START_BUTTON))
++    {
++        return;
++    }
++    donor = ftCommonSleepGetCoopDonor(fp);
++
++    if (donor == -1)
++    {
++        return;
++    }
++    gSCManagerBattleState->players[donor].stock_count--;
++    ftGetStruct(gSCManagerBattleState->players[donor].fighter_gobj)->stock_count--;
++
++    fp->stock_count = -2;
++    gSCManagerBattleState->players[fp->player].stock_count = -2;
++    fp->status_vars.common.sleep.stock_steal_wait = FTCOMMON_SLEEP_STOCK_STEAL_WAIT;
++
++    ifCommonPlayerStockStealMakeInterface(fp->player, donor);
++    func_800269C0_275C0(nSYAudioFGMStockSteal);
++}
++#endif
++
+ // 0x8013D580
+ sb32 ftCommonSleepCheckIgnorePauseMenu(GObj *fighter_gobj)
+ {
+@@ -23,6 +95,13 @@ sb32 ftCommonSleepCheckIgnorePauseMenu(GObj *fighter_gobj)
+     s32 player;
+     s32 stock_count;
+ 
++#ifdef PORT
++    if ((fp->status_id == nFTCommonStatusSleep) && (fp->status_vars.common.sleep.stock_steal_wait == 0) && (fp->pkind == nFTPlayerKindMan) &&
++        (ftCommonSleepGetCoopDonor(fp) != -1))
++    {
++        return TRUE;
++    }
++#endif
+     if ((gSCManagerBattleState->game_rules & SCBATTLE_GAMERULE_STOCK) && (gSCManagerBattleState->is_team_battle == TRUE) && (fp->status_id == nFTCommonStatusSleep))
+     {
+         if (fp->status_vars.common.sleep.stock_steal_wait == 0)
+@@ -64,6 +143,13 @@ void ftCommonSleepProcUpdate(GObj *fighter_gobj)
+     s32 random_steal_target;
+     s32 stock_count;
+ 
++#ifdef PORT
++    if (gSCManagerBattleState->game_rules & SCBATTLE_GAMERULE_1PGAME)
++    {
++        ftCommonSleepCoopProcUpdate(fighter_gobj);
++        return;
++    }
++#endif
+     if ((gSCManagerBattleState->game_rules & SCBATTLE_GAMERULE_STOCK) && (gSCManagerBattleState->is_team_battle == TRUE))
+     {
+ #ifdef REGION_REMIX
 diff --git a/src/ft/ftcommon/ftcommonthrown1.c b/src/ft/ftcommon/ftcommonthrown1.c
 index 66130ae..bce8a84 100644
 --- a/src/ft/ftcommon/ftcommonthrown1.c
@@ -948,10 +1098,13 @@ index ce39882..36368ba 100644
  
      if (fp->afterimage.drawstatus >= 2)
 diff --git a/src/ft/ftmain.c b/src/ft/ftmain.c
-index 584d716..eb80f21 100644
+index 584d716..51b4a26 100644
 --- a/src/ft/ftmain.c
 +++ b/src/ft/ftmain.c
-@@ -1,4 +1,15 @@
+@@ -1,4 +1,18 @@
++#if defined(PORT) && defined(REGION_REMIX)
++#include "gm/gmremixmatchtools.h"
++#endif
  #include <ft/fighter.h>
 +#if defined(PORT) && defined(REGION_REMIX)
 +#ifdef PORT
@@ -967,7 +1120,7 @@ index 584d716..eb80f21 100644
  #include <wp/weapon.h>
  #include <it/item.h>
  #include <gr/ground.h>
-@@ -431,7 +442,11 @@ void ftMainParseMotionEvent(GObj *fighter_gobj, FTStruct *fp, FTMotionScript *ms
+@@ -431,7 +445,11 @@ void ftMainParseMotionEvent(GObj *fighter_gobj, FTStruct *fp, FTMotionScript *ms
          break;
  
      case nFTMotionEventPlayFGM:
@@ -979,7 +1132,7 @@ index 584d716..eb80f21 100644
          {
  #ifdef REGION_REMIX
              func_800269C0_275C0(ftRemixJapaneseMotionSoundFgm(fp, ftRemixSFXReplaceMotionSound(ftRemixSonicClassicPlayFgm(fp, ftMotionEventCastAdvance(ms, FTMotionEventDefault)->value))));
-@@ -460,7 +475,7 @@ void ftMainParseMotionEvent(GObj *fighter_gobj, FTStruct *fp, FTMotionScript *ms
+@@ -460,7 +478,7 @@ void ftMainParseMotionEvent(GObj *fighter_gobj, FTStruct *fp, FTMotionScript *ms
  
      case nFTMotionEventPlayVoiceStoreInfo:
  #ifdef REGION_REMIX
@@ -988,7 +1141,7 @@ index 584d716..eb80f21 100644
  #else
          if (!(fp->is_muted) && (fp->attr->is_have_voice))
  #endif
-@@ -472,7 +487,7 @@ void ftMainParseMotionEvent(GObj *fighter_gobj, FTStruct *fp, FTMotionScript *ms
+@@ -472,7 +490,7 @@ void ftMainParseMotionEvent(GObj *fighter_gobj, FTStruct *fp, FTMotionScript *ms
  
      case nFTMotionEventPlayLoopVoiceStoreInfo:
  #ifdef REGION_REMIX
@@ -997,7 +1150,7 @@ index 584d716..eb80f21 100644
  #else
          if (!(fp->is_muted) && (fp->attr->is_have_voice))
  #endif
-@@ -694,6 +709,15 @@ void ftMainParseMotionEvent(GObj *fighter_gobj, FTStruct *fp, FTMotionScript *ms
+@@ -694,6 +712,15 @@ void ftMainParseMotionEvent(GObj *fighter_gobj, FTStruct *fp, FTMotionScript *ms
          break;
  
      case nFTMotionEventReturn:
@@ -1013,7 +1166,7 @@ index 584d716..eb80f21 100644
          ms->p_script = ms->p_goto[--ms->script_id];
          break;
  
-@@ -1455,6 +1479,131 @@ void ftMainRunUpdateColAnim(GObj *fighter_gobj)
+@@ -1455,6 +1482,131 @@ void ftMainRunUpdateColAnim(GObj *fighter_gobj)
  }
  
  // 0x800E1260
@@ -1145,7 +1298,7 @@ index 584d716..eb80f21 100644
  void ftMainProcUpdateInterrupt(GObj *fighter_gobj)
  {
      FTStruct *this_fp = ftGetStruct(fighter_gobj);
-@@ -1639,6 +1788,15 @@ void ftMainProcUpdateInterrupt(GObj *fighter_gobj)
+@@ -1639,6 +1791,15 @@ void ftMainProcUpdateInterrupt(GObj *fighter_gobj)
              this_fp->hold_stick_y = FTINPUT_STICKBUFFER_TICS_MAX;
          }
      }
@@ -1161,7 +1314,7 @@ index 584d716..eb80f21 100644
      if (this_fp->tics_since_last_z < FTINPUT_ZTRIGLAST_TICS_MAX)
      {
          this_fp->tics_since_last_z++;
-@@ -1773,6 +1931,10 @@ void ftMainProcUpdateInterrupt(GObj *fighter_gobj)
+@@ -1773,6 +1934,10 @@ void ftMainProcUpdateInterrupt(GObj *fighter_gobj)
          {
              this_fp->playertag_wait--;
          }
@@ -1172,7 +1325,7 @@ index 584d716..eb80f21 100644
          if (this_fp->proc_update != NULL)
          {
              this_fp->proc_update(fighter_gobj);
-@@ -1786,6 +1948,9 @@ void ftMainProcUpdateInterrupt(GObj *fighter_gobj)
+@@ -1786,6 +1951,9 @@ void ftMainProcUpdateInterrupt(GObj *fighter_gobj)
              this_fp->proc_interrupt(fighter_gobj);
  #endif
          }
@@ -1182,7 +1335,17 @@ index 584d716..eb80f21 100644
  #ifdef REGION_REMIX
          /* Combo.asm improve_meter_ (0x800E19CC): the Improved and Tech Chase Combo Meter keep the count */
          if (!ftRemixComboKeepsCount(this_fp))
-@@ -3132,6 +3297,9 @@ void ftMainProcessHitCollisionStatsMain(GObj *fighter_gobj)
+@@ -2127,6 +2295,9 @@ void ftMainProcPhysicsMap(GObj *fighter_gobj)
+     else fp->coll_data.vel_speed.x = fp->coll_data.vel_speed.y = fp->coll_data.vel_speed.z = 0.0F;
+ 
+ #ifdef REGION_REMIX
++#ifdef PORT
++    if (gmRemixMatchKoAllCheck(fighter_gobj) == FALSE)
++#endif
+     /* HRC.asm turn_off_blastzones_ (0x800E22F0): the contest has no blast zones */
+     if (sc1PRemixHrcIsActive() == FALSE)
+     {
+@@ -3132,6 +3303,9 @@ void ftMainProcessHitCollisionStatsMain(GObj *fighter_gobj)
      u8 gr_handicap;
      GObj *attacker_gobj;
      s32 damage_lr;
@@ -1192,7 +1355,7 @@ index 584d716..eb80f21 100644
  
      knockback = -1.0F;
  
-@@ -3328,6 +3496,13 @@ void ftMainProcessHitCollisionStatsMain(GObj *fighter_gobj)
+@@ -3328,6 +3502,13 @@ void ftMainProcessHitCollisionStatsMain(GObj *fighter_gobj)
      }
      hitlog = &sFTMainHitLogs[j];
      attacker_gobj = hitlog->attacker_gobj;
@@ -1206,7 +1369,7 @@ index 584d716..eb80f21 100644
  
      switch (hitlog->attacker_object_class)
      {
-@@ -3341,6 +3516,7 @@ void ftMainProcessHitCollisionStatsMain(GObj *fighter_gobj)
+@@ -3341,6 +3522,7 @@ void ftMainProcessHitCollisionStatsMain(GObj *fighter_gobj)
  
  #ifdef REGION_REMIX
          ftRemixCommandApplyDamageDirection(this_fp, attacker_fp, ft_attack_coll);
@@ -1214,7 +1377,7 @@ index 584d716..eb80f21 100644
  #endif
  #ifdef PORT
          /* apply_direction_ (0x800E446C): a listener (CE) that keeps per-hitbox
-@@ -3359,6 +3535,9 @@ void ftMainProcessHitCollisionStatsMain(GObj *fighter_gobj)
+@@ -3359,6 +3541,9 @@ void ftMainProcessHitCollisionStatsMain(GObj *fighter_gobj)
          this_fp->damage_joint_id = hitlog->damage_coll->joint_id;
          this_fp->damage_index = hitlog->damage_coll->placement;
  
@@ -1224,7 +1387,7 @@ index 584d716..eb80f21 100644
          if (this_fp->damage_element == nGMHitElementElectric)
          {
              attacker_fp->hitlag_mul = 1.5F;
-@@ -3489,12 +3668,48 @@ void ftMainProcessHitCollisionStatsMain(GObj *fighter_gobj)
+@@ -3489,12 +3674,48 @@ void ftMainProcessHitCollisionStatsMain(GObj *fighter_gobj)
      }
      this_fp->damage_knockback = knockback;
  
@@ -1273,7 +1436,7 @@ index 584d716..eb80f21 100644
  // 0x800E4870 - My brain hurts
  void ftMainSearchHitFighter(GObj *this_gobj)
  {
-@@ -4296,6 +4511,9 @@ void ftMainSearchFighterCatch(GObj *this_gobj)
+@@ -4296,6 +4517,9 @@ void ftMainSearchFighterCatch(GObj *this_gobj)
              }
              if ((catch_mask.is_interact_hurt) || (catch_mask.is_interact_shield) || (catch_mask.group_id != 7)) continue;
  
@@ -1283,7 +1446,7 @@ index 584d716..eb80f21 100644
              for (j = 0; j < ARRAY_COUNT(other_fp->damage_colls); j++)
              {
                  damage_coll = &other_fp->damage_colls[j];
-@@ -4348,6 +4566,10 @@ void ftMainProcSearchHitAll(GObj *fighter_gobj)
+@@ -4348,6 +4572,10 @@ void ftMainProcSearchHitAll(GObj *fighter_gobj)
  {
      FTStruct *fp = ftGetStruct(fighter_gobj);
  
@@ -1294,7 +1457,7 @@ index 584d716..eb80f21 100644
      if (!(fp->is_ghost))
      {
          sFTMainHitLogID = 0;
-@@ -5097,6 +5319,25 @@ void ftMainSetStatus(GObj *fighter_gobj, s32 status_id, f32 frame_begin, f32 ani
+@@ -5097,6 +5325,25 @@ void ftMainSetStatus(GObj *fighter_gobj, s32 status_id, f32 frame_begin, f32 ani
      s32 i;
      u32 anim_file_id;
  
@@ -1320,7 +1483,7 @@ index 584d716..eb80f21 100644
  #ifdef REGION_REMIX
      status_id = ftRemixDededeMapKirbyInhaleStatus(fp, status_id);
      status_id = ftRemixKirbyCloneActionSwap(fighter_gobj, status_id);
-@@ -5367,6 +5608,12 @@ void ftMainSetStatus(GObj *fighter_gobj, s32 status_id, f32 frame_begin, f32 ani
+@@ -5367,6 +5614,12 @@ void ftMainSetStatus(GObj *fighter_gobj, s32 status_id, f32 frame_begin, f32 ani
          status_struct = dFTMainSpecialStatusDescs[fp->fkind];
  #endif
          status_struct_id = status_id - nFTCommonStatusSpecialStart;
@@ -1346,7 +1509,7 @@ index 0e77018..892c48a 100644
          break;
  #endif
 diff --git a/src/ft/ftparam.c b/src/ft/ftparam.c
-index 948d625..4caebb3 100644
+index 948d625..a62d472 100644
 --- a/src/ft/ftparam.c
 +++ b/src/ft/ftparam.c
 @@ -356,7 +356,25 @@ void ftParamSetThrowParams(FTStruct *this_fp, GObj *throw_gobj)
@@ -1409,6 +1572,18 @@ index 948d625..4caebb3 100644
  
          if (base_effect_id < 0)
          {
+@@ -3210,6 +3238,11 @@ s32 ftParamGetCostumeDebug(s32 fkind)
+ // 0x800EC130
+ void ftParamInitGame(void)
+ {
++#if defined(PORT) && defined(REGION_REMIX)
++    extern void gmRemixMatchKoAllClear(void);
++
++    gmRemixMatchKoAllClear();
++#endif
+     ftMainClearGroundElementsAll();
+     ifCommonBattleInitPlacement();
+ }
 diff --git a/src/ft/ftparam.h b/src/ft/ftparam.h
 index ea5e658..03ac00d 100644
 --- a/src/ft/ftparam.h
@@ -3354,16 +3529,18 @@ index 12af40a..2b3de25 100644
  
      case REMIX_ID_DSAMUS:   /* inherited from SAMUS */
 diff --git a/src/ft/ftremix/ftremixhooks.h b/src/ft/ftremix/ftremixhooks.h
-index 5487207..9092980 100644
+index 5487207..bef1f99 100644
 --- a/src/ft/ftremix/ftremixhooks.h
 +++ b/src/ft/ftremix/ftremixhooks.h
-@@ -25,6 +25,15 @@ sb32 ftRemixGoemonDSPIgnoresCatchStatus(FTStruct *fp);
+@@ -25,6 +25,17 @@ sb32 ftRemixGoemonDSPIgnoresCatchStatus(FTStruct *fp);
  
  /* MarthDSP counter, 0x800EA248 in ftParamUpdateDamage */
  s32 ftRemixMarthDSPCounterDamage(FTStruct *fp, s32 damage);
 +s32 ftRemixBrianDSPCounterDamage(FTStruct *fp, s32 damage);
 +s32 ftRemixShantaeDSPCounterDamage(FTStruct *fp, s32 damage);
 +sb32 ftRemixShantaeAttackAirLwProcHit(GObj *fighter_gobj);
++sb32 ftRemixShantaeAttackDashCheckShield(GObj *fighter_gobj);
++void ftRemixGexAttackAirLwUpdate(GObj *fighter_gobj);
 +void ftRemixShantaeHitDirection(FTStruct *this_fp, FTStruct *attacker_fp);
 +void ftRemixShantaeAttackAirLwUpdate(GObj *fighter_gobj);
 +sb32 ftRemixBrianAttack1ProcUpdate(GObj *fighter_gobj, s32 jab);
@@ -3373,7 +3550,7 @@ index 5487207..9092980 100644
  
  /* SonicUSP.action_check_patch_, 0x80150F10 in ftCommonSpecialAirCheckInterruptCommon */
  sb32 ftRemixSonicUSPIsUpSpecialUsed(FTStruct *fp);
-@@ -362,6 +371,7 @@ sb32 grRemixSpawnRespawnPointOverride(Vec3f *pos);
+@@ -362,6 +373,7 @@ sb32 grRemixSpawnRespawnPointOverride(Vec3f *pos);
  #define FTREMIX_DAMAGE_DEKU_STUN 0xA
  #define FTREMIX_DAMAGE_BURY 0xB
  #define FTREMIX_DAMAGE_FLASHBANG 0xC
@@ -3762,10 +3939,10 @@ index 08d02ff..7be8027 100644
  /** alter_yoshi_egg_color_ _eggthrow (0x8015EAF4): colours the egg a Yoshi throws like its shield. */
 diff --git a/src/ft/ftremix/gex/ftremixgex.c b/src/ft/ftremix/gex/ftremixgex.c
 new file mode 100644
-index 0000000..50ea101
+index 0000000..2bfdf8d
 --- /dev/null
 +++ b/src/ft/ftremix/gex/ftremixgex.c
-@@ -0,0 +1,587 @@
+@@ -0,0 +1,617 @@
 +/**
 + * Gex's specials and entrance, on Captain Falcon's actions (tools/install_gex.py puts his motions in Falcon's places).
 + *
@@ -3822,6 +3999,8 @@ index 0000000..50ea101
 +#define GEX_CARRY_PULL 0.35F
 +#define GEX_BOUNCE_VEL_Y 62.0F
 +#define GEX_BOUNCE_FRAME 3.0F
++#define GEX_POGO_FRAME 5.0F             /* the tail is under him */
++#define GEX_FGM_LIGHT 0x7E0             /* install_gex.py: FIRST_FGM */
 +#define GEX_ENTRY_TICS 62               /* he drops in from above the screen */
 +#define GEX_ENTRY_FALL_TICS 22
 +#define GEX_ENTRY_HEIGHT 3200.0F
@@ -4228,6 +4407,33 @@ index 0000000..50ea101
 +    ftRemixGexUSPAirSetStatus(fighter_gobj);
 +}
 +
++/* Down air: whether he has said his line, or bounced, which is no reason to say it again. */
++static sb32 sFTRemixGexPogoIsQuiet[GMCOMMON_PLAYERS_MAX];
++
++/** One line for a down air, however often he bounces. */
++void ftRemixGexAttackAirLwUpdate(GObj *fighter_gobj)
++{
++    FTStruct *fp = ftGetStruct(fighter_gobj);
++
++    if (fp->fkind != REMIX_GEX)
++    {
++        return;
++    }
++    if (fighter_gobj->anim_frame < GEX_BOUNCE_FRAME)
++    {
++        sFTRemixGexPogoIsQuiet[fp->player] = FALSE;
++    }
++    else if ((fighter_gobj->anim_frame >= GEX_POGO_FRAME) && (sFTRemixGexPogoIsQuiet[fp->player] == FALSE))
++    {
++        sFTRemixGexPogoIsQuiet[fp->player] = TRUE;
++
++        if (!(fp->is_muted))
++        {
++            ftParamPlayVoice(fp, GEX_FGM_LIGHT);
++        }
++    }
++}
++
 +/** His down air bounces off whatever it hits, and is ready again. TRUE when it is his. */
 +sb32 ftRemixGexAttackAirLwProcHit(GObj *fighter_gobj)
 +{
@@ -4238,6 +4444,7 @@ index 0000000..50ea101
 +        return FALSE;
 +    }
 +    ftParamClearAttackCollAll(fighter_gobj);
++    sFTRemixGexPogoIsQuiet[fp->player] = TRUE;
 +    fp->is_fastfall = FALSE;
 +    fp->physics.vel_air.y = GEX_BOUNCE_VEL_Y;
 +    ftMainSetStatus(fighter_gobj, nFTCommonStatusAttackAirLw, GEX_BOUNCE_FRAME, 1.0F, FTSTATUS_PRESERVE_NONE);
@@ -4907,10 +5114,10 @@ index 0000000..e44d9ad
 +#endif
 diff --git a/src/ft/ftremix/shantae/ftremixshantae.c b/src/ft/ftremix/shantae/ftremixshantae.c
 new file mode 100644
-index 0000000..386309c
+index 0000000..3e265c6
 --- /dev/null
 +++ b/src/ft/ftremix/shantae/ftremixshantae.c
-@@ -0,0 +1,638 @@
+@@ -0,0 +1,642 @@
 +/**
 + * Shantae's specials, down air and entrance, on Captain Falcon's actions (tools/install_shantae.py puts her motions in Falcon's
 + * places). The numbers are the ones of the Melee mod she comes from, in this game's sizes.
@@ -4954,15 +5161,12 @@ index 0000000..386309c
 +#define SHANTAE_FIRE_AHEAD 102.0F
 +#define SHANTAE_FIRE_UP 272.0F
 +#define SHANTAE_FIRE_VEL 80.0F
-+#define SHANTAE_FIRE_TICS 20
-+#define SHANTAE_HOVER_BEGIN 15.0F
-+#define SHANTAE_HOVER_FALL 30.0F
-+#define SHANTAE_HOVER_END 38.0F
-+#define SHANTAE_HOVER_BOB 3.0F
++#define SHANTAE_FIRE_TICS 28
 +
 +#define SHANTAE_CANNON_START_VEL 85.0F
 +#define SHANTAE_CANNON_VEL 44.0F
 +#define SHANTAE_CANNON_GRAVITY 0.95F
++#define SHANTAE_CANNON_INVINCIBLE 3     /* tics, from the first */
 +#define SHANTAE_CANNON_DRIFT 34.0F      /* with the stick all the way */
 +#define SHANTAE_CANNON_TURN 0.05F
 +#define SHANTAE_CANNON_LAND 12.0F       /* from here on she can land and grab ledges */
@@ -5005,6 +5209,9 @@ index 0000000..386309c
 +    case nFTCommonStatusAttackAirLw:
 +        return SHANTAE_PROP_SWORD;
 +
++    case nFTCommonStatusAttackHi3F:
++    case nFTCommonStatusAttackHi3:
++    case nFTCommonStatusAttackHi3B:
 +    case nFTCommonStatusAttackS3Hi:
 +    case nFTCommonStatusAttackS3HiS:
 +    case nFTCommonStatusAttackS3:
@@ -5223,27 +5430,16 @@ index 0000000..386309c
 +    }
 +}
 +
-+/** She stays up while she throws it, and sinks again afterwards. */
++/** In the air it does not hold her up: she keeps falling and drifting as she was. */
 +static void ftRemixShantaeNSPAirProcPhysics(GObj *fighter_gobj)
 +{
 +    FTStruct *fp = ftGetStruct(fighter_gobj);
-+    f32 frame = fighter_gobj->anim_frame;
 +
-+    fp->physics.vel_air.x *= 0.97F;
++    ftPhysicsApplyGravityClampTVel(fp, fp->attr->gravity, fp->attr->tvel_base);
 +
-+    if (frame < SHANTAE_HOVER_BEGIN)
++    if (ftPhysicsCheckClampAirVelXDecMax(fp, fp->attr) == FALSE)
 +    {
-+        fp->physics.vel_air.y *= 0.85F;
-+    }
-+    else if (frame < SHANTAE_HOVER_FALL)
-+    {
-+        fp->physics.vel_air.y = SHANTAE_HOVER_BOB * __sinf((frame - SHANTAE_HOVER_BEGIN) * F_CST_DTOR32(360.0F) / (SHANTAE_HOVER_FALL - SHANTAE_HOVER_BEGIN));
-+    }
-+    else
-+    {
-+        f32 part = (frame - SHANTAE_HOVER_FALL) / (SHANTAE_HOVER_END - SHANTAE_HOVER_FALL);
-+
-+        ftPhysicsApplyGravityClampTVel(fp, fp->attr->gravity * ((part < 1.0F) ? part : 1.0F), fp->attr->tvel_base);
++        ftPhysicsApplyAirVelXFriction(fp, fp->attr);
 +    }
 +}
 +
@@ -5314,6 +5510,7 @@ index 0000000..386309c
 +    fp->physics.vel_air.y = 0.0F;
 +    fp->is_fastfall = FALSE;
 +    ftRemixShantaeStart(fighter_gobj, nFTCaptainStatusSpecialAirHi);
++    ftParamSetTimedHitStatusInvincible(fp, SHANTAE_CANNON_INVINCIBLE);
 +}
 +
 +static void ftRemixShantaeUSPSetStatus(GObj *fighter_gobj)
@@ -5321,6 +5518,20 @@ index 0000000..386309c
 +    mpCommonSetFighterAir(ftGetStruct(fighter_gobj));
 +    ftRemixShantaeUSPAirSetStatus(fighter_gobj);
 +    ftGetStruct(fighter_gobj)->physics.vel_air.y = SHANTAE_CANNON_START_VEL;
++}
++
++/** The shield button ends her dash attack at any time. TRUE when it did. */
++sb32 ftRemixShantaeAttackDashCheckShield(GObj *fighter_gobj)
++{
++    FTStruct *fp = ftGetStruct(fighter_gobj);
++
++    if ((fp->fkind != REMIX_SHANTAE) || !(fp->input.pl.button_tap & fp->input.button_mask_z))
++    {
++        return FALSE;
++    }
++    ftParamClearAttackCollAll(fighter_gobj);
++
++    return ftCommonGuardOnCheckInterruptCommon(fighter_gobj);
 +}
 +
 +/** Her dash attack takes along whoever it hits, also those she has half run past. */
@@ -5551,10 +5762,10 @@ index 0000000..386309c
 +#endif
 diff --git a/src/ft/ftremix/tifa/ftremixtifa.c b/src/ft/ftremix/tifa/ftremixtifa.c
 new file mode 100644
-index 0000000..d43f95f
+index 0000000..d2aed9c
 --- /dev/null
 +++ b/src/ft/ftremix/tifa/ftremixtifa.c
-@@ -0,0 +1,669 @@
+@@ -0,0 +1,678 @@
 +/**
 + * Tifa's specials and entrance, on Captain Falcon's actions (tools/install_tifa.py puts her motions in his places).
 + *
@@ -5594,6 +5805,7 @@ index 0000000..d43f95f
 +#define TIFA_JAB3_FASTER 0x71FA
 +#define TIFA_REFLECT_BEGIN 2.0F
 +#define TIFA_REFLECT_END 24.0F
++#define TIFA_USP_REACH 1.3F              /* she goes this much further ahead than the animation */
 +#define TIFA_USP_CARRY_AHEAD 90.0F
 +#define TIFA_USP_CARRY_ABOVE 70.0F
 +#define TIFA_USP_CARRY_REACH 700.0F
@@ -5919,7 +6131,15 @@ index 0000000..d43f95f
 +
 +static void ftRemixTifaUSPProcPhysics(GObj *fighter_gobj)
 +{
++    FTStruct *fp = ftGetStruct(fighter_gobj);
++
 +    ftMarioSpecialHiProcPhysics(fighter_gobj);
++
++    /* Only while the animation moves her: that speed is new every frame. */
++    if ((fp->ga == nMPKineticsAir) && ((fp->status_vars.mario.specialhi.is_air_bool == FALSE) || (fp->motion_vars.flags.flag1 != 0)))
++    {
++        fp->physics.vel_air.x *= TIFA_USP_REACH;
++    }
 +    ftRemixTifaUSPCarry(fighter_gobj);
 +}
 +
@@ -6992,6 +7212,255 @@ index e8afa24..1c8e36a 100644
  #else
      pos.y += fp->attr->cam_offset_y;
  #endif
+diff --git a/src/gm/gmremixmatchtools.c b/src/gm/gmremixmatchtools.c
+new file mode 100644
+index 0000000..8f8066c
+--- /dev/null
++++ b/src/gm/gmremixmatchtools.c
+@@ -0,0 +1,195 @@
++/**
++ * gmremixmatchtools.c - match reset and KO cheat of the options menu, see gmremixmatchtools.h.
++ */
++
++#if defined(PORT) && defined(REGION_REMIX)
++
++#include <ft/fighter.h>
++#include <gm/gmrumble.h>
++#include <if/interface.h>
++#include <port_log.h>
++#include <sc/scene.h>
++#include <sys/taskman.h>
++#include "gm/gmremixmatchtools.h"
++#include "gm/gmremixstockmode.h"
++#include "sc/sc1pmode/sc1premixallstar.h"
++#include "sc/sc1pmode/sc1premixhighscores.h"
++
++extern void func_800266A0_272A0(void);
++extern void portSCManagerRequestReplay(void);
++extern u32 gSC1PManagerTotalTimeTics;
++extern int port_enhancement_keep_high_scores(void);
++
++/* One bit per port that still has to answer the KO request. */
++static u32 sGMRemixMatchKoMask;
++static sb32 sGMRemixMatchIsResetPending;
++
++static struct GMRemixMatchRun
++{
++    SCCommonData scene;
++    SCBattleState battle;
++    u32 time_tics;
++    s32 falls;
++    s32 damage;
++
++} sGMRemixMatchRun;
++
++sb32 gmRemixMatchIsRunning(void)
++{
++    switch (gSCManagerSceneData.scene_curr)
++    {
++    case nSCKindVSBattle:
++    case nSCKind1PGame:
++    case nSCKind1PTrainingMode:
++    case nSCKind1PBonusStage:
++        return TRUE;
++
++    default:
++        return FALSE;
++    }
++}
++
++sb32 gmRemixMatchKoAllRequest(void)
++{
++    if (gmRemixMatchIsRunning() == FALSE)
++    {
++        return FALSE;
++    }
++    sGMRemixMatchKoMask = (1 << GMCOMMON_PLAYERS_MAX) - 1;
++
++    /* It is a cheat: the run sets no record any more, except where the player asked to keep the records on. */
++    if (port_enhancement_keep_high_scores() == 0)
++    {
++        sc1PRemixHighScoresSetEnabled(FALSE);
++    }
++    port_log("cheat: KO everyone\n");
++
++    return TRUE;
++}
++
++void gmRemixMatchKoAllClear(void)
++{
++    sGMRemixMatchKoMask = 0;
++}
++
++sb32 gmRemixMatchKoAllCheck(GObj *fighter_gobj)
++{
++    FTStruct *fp;
++    u32 bit;
++
++    if (sGMRemixMatchKoMask == 0)
++    {
++        return FALSE;
++    }
++    fp = ftGetStruct(fighter_gobj);
++    bit = 1 << fp->player;
++
++    if (!(sGMRemixMatchKoMask & bit))
++    {
++        return FALSE;
++    }
++    if (gSCManagerBattleState->game_status != nSCBattleGameStatusGo)
++    {
++        /* Before GO the request waits, after GAME SET nobody loses a stock any more. */
++        if (gSCManagerBattleState->game_status == nSCBattleGameStatusEnd)
++        {
++            sGMRemixMatchKoMask = 0;
++        }
++        return FALSE;
++    }
++    sGMRemixMatchKoMask &= ~bit;
++
++    /* Already out, or on the way back in: that fighter keeps the stock. */
++    if (((fp->status_id >= nFTCommonStatusDeadDown) && (fp->status_id <= nFTCommonStatusRebirthWait)) || (fp->is_ghost != FALSE))
++    {
++        return FALSE;
++    }
++    if (fp->is_limit_map_bounds != FALSE)
++    {
++        return FALSE;
++    }
++    if (fp->fkind == nFTKindBoss)
++    {
++        /* Master Hand has hit points, no stocks: take all of them. */
++        fp->percent_damage = 999;
++        ftBossCommonUpdateDamageStats(fighter_gobj);
++
++        return FALSE;
++    }
++    ftCommonDeadDownSetStatus(fighter_gobj);
++
++    return TRUE;
++}
++
++sb32 gmRemixMatchResetRequest(void)
++{
++    if (gmRemixMatchIsRunning() == FALSE)
++    {
++        return FALSE;
++    }
++    sGMRemixMatchKoMask = 0;
++
++    port_log("match reset: scene %d prev %d stage %d\n", (int)gSCManagerSceneData.scene_curr, (int)gSCManagerSceneData.scene_prev,
++             (int)gSCManagerSceneData.spgame_stage);
++
++    if ((gSCManagerSceneData.scene_curr == nSCKind1PGame) ||
++        ((gSCManagerSceneData.scene_curr == nSCKind1PBonusStage) && (gSCManagerSceneData.scene_prev == nSCKind1PGame)))
++    {
++        /* A stage of a run: the 1P loop plays it again (sc1PManagerUpdateScene). */
++        sGMRemixMatchIsResetPending = TRUE;
++        gSCManagerSceneData.is_reset = TRUE;
++
++        func_800266A0_272A0();
++        gmRumbleInitPlayers();
++        syTaskmanSetLoadScene();
++
++        return TRUE;
++    }
++    if (gSCManagerSceneData.scene_curr == nSCKindVSBattle)
++    {
++        gmRemixStockModeSaltyRunbackLast();
++    }
++    gmRumbleInitPlayers();
++    portSCManagerRequestReplay();
++
++    return TRUE;
++}
++
++void gmRemixMatchSaveRun(void)
++{
++    s32 player;
++
++    sGMRemixMatchIsResetPending = FALSE;
++
++    for (player = 0; player < GMCOMMON_PLAYERS_MAX; player++)
++    {
++        gSCManager1PGameBattleState.players[player].fighter_gobj = NULL;
++    }
++    sGMRemixMatchRun.scene = gSCManagerSceneData;
++    sGMRemixMatchRun.battle = gSCManager1PGameBattleState;
++    sGMRemixMatchRun.time_tics = gSC1PManagerTotalTimeTics;
++    sGMRemixMatchRun.falls = gSC1PManagerTotalFalls;
++    sGMRemixMatchRun.damage = gSC1PManagerTotalDamage;
++    sc1PRemixAllstarSaveState();
++}
++
++sb32 gmRemixMatchConsumeReset(void)
++{
++    if (sGMRemixMatchIsResetPending == FALSE)
++    {
++        return FALSE;
++    }
++    sGMRemixMatchIsResetPending = FALSE;
++
++    gSCManagerSceneData = sGMRemixMatchRun.scene;
++    gSCManager1PGameBattleState = sGMRemixMatchRun.battle;
++    gSC1PManagerTotalTimeTics = sGMRemixMatchRun.time_tics;
++    gSC1PManagerTotalFalls = sGMRemixMatchRun.falls;
++    gSC1PManagerTotalDamage = sGMRemixMatchRun.damage;
++    sc1PRemixAllstarRestoreState();
++    port_log("match reset: stage %d again\n", (int)gSCManagerSceneData.spgame_stage);
++
++    return TRUE;
++}
++
++#endif
+diff --git a/src/gm/gmremixmatchtools.h b/src/gm/gmremixmatchtools.h
+new file mode 100644
+index 0000000..cbedf7f
+--- /dev/null
++++ b/src/gm/gmremixmatchtools.h
+@@ -0,0 +1,42 @@
++#ifndef _GMREMIXMATCHTOOLS_H_
++#define _GMREMIXMATCHTOOLS_H_
++
++#if defined(PORT) && defined(REGION_REMIX)
++
++#include <ssb_types.h>
++#include <sys/obj.h>
++
++/*
++ * The match tools of the port's options menu: "Reset the match" and the cheat "KO everyone". The menu only leaves a request,
++ * which the game answers at a safe point of its own frame. The menu cannot include the decomp headers and declares the two
++ * request functions by hand.
++ */
++
++/** TRUE while a battle scene runs (versus, 1P Game and its modes, Training, bonus stages). */
++extern sb32 gmRemixMatchIsRunning(void);
++
++/** Asks for one KO of every fighter on screen. @return TRUE when a match runs. */
++extern sb32 gmRemixMatchKoAllRequest(void);
++
++/**
++ * Answers the KO request for one fighter; called where the blast zones are checked.
++ *
++ * @return TRUE when the fighter was knocked out.
++ */
++extern sb32 gmRemixMatchKoAllCheck(GObj *fighter_gobj);
++
++/** Drops a KO request that is still open; called when a match starts. */
++extern void gmRemixMatchKoAllClear(void);
++
++/** Starts the running match again from its beginning. @return TRUE when a match runs. */
++extern sb32 gmRemixMatchResetRequest(void);
++
++/** Keeps the state of the 1P run as it is before a stage. */
++extern void gmRemixMatchSaveRun(void);
++
++/** TRUE once after a reset inside a 1P run; the state kept by gmRemixMatchSaveRun is back then. */
++extern sb32 gmRemixMatchConsumeReset(void);
++
++#endif
++
++#endif
 diff --git a/src/gm/gmremixspecialzoom.c b/src/gm/gmremixspecialzoom.c
 index 694a07a..77a280a 100644
 --- a/src/gm/gmremixspecialzoom.c
@@ -7776,17 +8245,105 @@ index 0000000..46de4a2
 +void grRemixChannelsRemote(void);
 +
 +#endif
+diff --git a/src/gr/grremix/grremixkmart.c b/src/gr/grremix/grremixkmart.c
+new file mode 100644
+index 0000000..2109426
+--- /dev/null
++++ b/src/gr/grremix/grremixkmart.c
+@@ -0,0 +1,67 @@
++/**
++ * grremixkmart.c - KMART, a stage this port adds (tools/install_kmart_stage.py makes its files).
++ *
++ * Its platforms are shopping carts. The two at the sides roll towards the middle and back out, with whoever stands on them.
++ */
++
++#if defined(PORT) && defined(REGION_REMIX)
++
++#include "grremixkmart.h"
++#include "grremixstage.h"
++#include "grremixhazards.h"
++#include <gr/ground.h>
++#include <mp/map.h>
++#include <sys/objman.h>
++#include <sys/utils.h>
++
++/* Model parts, in the order of PARTS in build_kmart_stage.py. */
++#define KMART_PART_LEFT 2
++#define KMART_PART_RIGHT 3
++
++#define KMART_ROLL_WIDTH 260.0F
++#define KMART_ROLL_TICS 540.0F          /* there and back */
++
++static s32 sGRKmartTics;
++
++static void grKmartRoll(s32 part, f32 x)
++{
++    Vec3f pos = { x, 0.0F, 0.0F };
++
++    mpCollisionSetYakumonoOnID(part);
++    mpCollisionSetYakumonoPosID(part, &pos);
++}
++
++static void grKmartProcUpdate(GObj *ground_gobj)
++{
++    f32 x;
++
++    if ((grRemixHazardsMatchHasStarted() == FALSE) || (grRemixMovementIsOn() == FALSE))
++    {
++        return;
++    }
++    sGRKmartTics++;
++    x = KMART_ROLL_WIDTH * 0.5F * (1.0F - __cosf((sGRKmartTics * 2.0F * F_CST_DTOR32(180.0F)) / KMART_ROLL_TICS));
++    grKmartRoll(KMART_PART_LEFT, x);
++    grKmartRoll(KMART_PART_RIGHT, -x);
++}
++
++void grRemixKmartMakeGround(void)
++{
++    s32 i, j;
++
++    sGRKmartTics = 0;
++
++    /* the game works out where parts without an animation go only once */
++    for (i = KMART_PART_LEFT; i <= KMART_PART_RIGHT; i++)
++    {
++        DObj *dobj = gMPCollisionYakumonoDObjs->dobjs[i];
++
++        for (j = 0; j < dobj->xobjs_num; j++)
++        {
++            dobj->xobjs[j]->unk05 = 0;
++        }
++    }
++    gcAddGObjProcess(gcMakeGObjSPAfter(nGCCommonKindGround, NULL, nGCCommonLinkIDGround, GOBJ_PRIORITY_DEFAULT), grKmartProcUpdate, nGCProcessKindFunc, 4);
++}
++
++#endif
+diff --git a/src/gr/grremix/grremixkmart.h b/src/gr/grremix/grremixkmart.h
+new file mode 100644
+index 0000000..04c9a75
+--- /dev/null
++++ b/src/gr/grremix/grremixkmart.h
+@@ -0,0 +1,7 @@
++#ifndef GRREMIXKMART_H
++#define GRREMIXKMART_H
++
++/** The KMART stage: its carts. */
++void grRemixKmartMakeGround(void);
++
++#endif
 diff --git a/src/gr/grremix/grremixstage.c b/src/gr/grremix/grremixstage.c
-index ac2cb63..9748aa0 100644
+index ac2cb63..2830ee7 100644
 --- a/src/gr/grremix/grremixstage.c
 +++ b/src/gr/grremix/grremixstage.c
-@@ -8,14 +8,20 @@
+@@ -8,14 +8,22 @@
  #include "grremixhazards.h"
  #include "grremixcrashbonus.h"
  #include "grremixstagerules.h"
 +#include "grremixchannels.h"
 +#include "remix/remix_channel_stage.h"
 +#include "remix/remix_ikea_stage.h"
++#include "remix/remix_kmart_stage.h"
++#include "grremixkmart.h"
  #include <gr/ground.h>
  #include <sc/scene.h>
  #include <sc/sc1pmode/sc1pbonusstage.h>
@@ -7801,7 +8358,7 @@ index ac2cb63..9748aa0 100644
  #define GRREMIX_FUNC_PEACHS_CASTLE 0x8010B4AC
  #define GRREMIX_FUNC_SECTOR_Z 0x80107FCC
  #define GRREMIX_FUNC_CONGO_JUNGLE 0x80109FB4
-@@ -54,7 +60,7 @@ static u32 grRemixReadByte(u32 addr)
+@@ -54,7 +62,7 @@ static u32 grRemixReadByte(u32 addr)
  
  sb32 grRemixIsCustomKind(s32 gkind)
  {
@@ -7810,7 +8367,7 @@ index ac2cb63..9748aa0 100644
  }
  
  GRFileInfo grRemixGetGroundFileInfo(s32 gkind)
-@@ -62,6 +68,20 @@ GRFileInfo grRemixGetGroundFileInfo(s32 gkind)
+@@ -62,6 +70,27 @@ GRFileInfo grRemixGetGroundFileInfo(s32 gkind)
      GRFileInfo info;
      u32 entry = REMIX_SYM_Stages__stage_file_table + (gkind * 8);
  
@@ -7828,10 +8385,17 @@ index ac2cb63..9748aa0 100644
 +
 +        return info;
 +    }
++    if (gkind == GRREMIX_KIND_KMART)
++    {
++        info.file_id = KMART_STAGE_FILE;
++        info.offset = KMART_STAGE_HEADER;
++
++        return info;
++    }
      info.file_id = grRemixReadWord(entry);
      info.offset = grRemixReadWord(entry + 4);
  
-@@ -70,11 +90,19 @@ GRFileInfo grRemixGetGroundFileInfo(s32 gkind)
+@@ -70,11 +99,19 @@ GRFileInfo grRemixGetGroundFileInfo(s32 gkind)
  
  u32 grRemixGetGroundFunction(s32 gkind)
  {
@@ -7851,7 +8415,7 @@ index ac2cb63..9748aa0 100644
      return grRemixReadByte(REMIX_SYM_Stages__class_table + gkind);
  }
  
-@@ -90,16 +118,32 @@ sb32 grRemixStageHasSmallExplosion(s32 gkind)
+@@ -90,16 +127,36 @@ sb32 grRemixStageHasSmallExplosion(s32 gkind)
  
  s32 grRemixGetDefaultMusicTrack(s32 gkind)
  {
@@ -7881,10 +8445,14 @@ index ac2cb63..9748aa0 100644
 +    {
 +        return IKEA_STAGE_ICON;
 +    }
++    if (gkind == GRREMIX_KIND_KMART)
++    {
++        return KMART_STAGE_ICON;
++    }
      return grRemixReadWord(REMIX_SYM_Stages__icon_offset_table + (gkind * 4)) & 0x00FFFFFF;
  }
  
-@@ -109,6 +153,16 @@ void grRemixGetStageName(s32 gkind, char *out_name)
+@@ -109,6 +166,21 @@ void grRemixGetStageName(s32 gkind, char *out_name)
      s32 i;
      s32 count = 0;
  
@@ -7898,10 +8466,15 @@ index ac2cb63..9748aa0 100644
 +        strcpy(out_name, "IKEA");
 +        return;
 +    }
++    if (gkind == GRREMIX_KIND_KMART)
++    {
++        strcpy(out_name, "KMART");
++        return;
++    }
      for (i = 0; (text != 0) && (i < 255) && (count < (GRREMIX_NAME_MAX - 1)); i++)
      {
          s32 c = grRemixReadByte(text + i);
-@@ -138,6 +192,16 @@ void grRemixGetStageTitle(s32 gkind, char *out_title)
+@@ -138,6 +210,21 @@ void grRemixGetStageTitle(s32 gkind, char *out_title)
      u32 text = grRemixReadWord(REMIX_SYM_Stages__string_table + (gkind * 4));
      s32 count = 0;
  
@@ -7915,10 +8488,15 @@ index ac2cb63..9748aa0 100644
 +        strcpy(out_title, "IKEA");
 +        return;
 +    }
++    if (gkind == GRREMIX_KIND_KMART)
++    {
++        strcpy(out_title, "KMART");
++        return;
++    }
      while ((text != 0) && (count < (GRREMIX_NAME_MAX - 1)))
      {
          s32 c = grRemixReadByte(text + count);
-@@ -160,6 +224,10 @@ f32 grRemixGetPreviewZoom(s32 gkind)
+@@ -160,6 +247,10 @@ f32 grRemixGetPreviewZoom(s32 gkind)
  
      } zoom;
  
@@ -7929,7 +8507,7 @@ index ac2cb63..9748aa0 100644
      zoom.word = grRemixReadWord(REMIX_SYM_Stages__zoom_table + (gkind * 4));
  
      return (zoom.value > 0.0F) ? zoom.value : 0.5F;
-@@ -175,7 +243,7 @@ sb32 grRemixGetPreviewPosition(s32 gkind, f32 *out_x, f32 *out_y, f32 *out_z)
+@@ -175,7 +266,7 @@ sb32 grRemixGetPreviewPosition(s32 gkind, f32 *out_x, f32 *out_y, f32 *out_z)
  
      } x, y, z;
  
@@ -7938,7 +8516,7 @@ index ac2cb63..9748aa0 100644
      {
          return FALSE;
      }
-@@ -215,6 +283,11 @@ void grRemixMakeGround(void)
+@@ -215,6 +306,16 @@ void grRemixMakeGround(void)
      s32 gkind = gSCManagerBattleState->gkind;
      u32 function = grRemixGetGroundFunction(gkind);
  
@@ -7947,20 +8525,26 @@ index ac2cb63..9748aa0 100644
 +        grRemixChannelsMakeGround();
 +        return;
 +    }
++    if (gkind == GRREMIX_KIND_KMART)
++    {
++        grRemixKmartMakeGround();
++        return;
++    }
      /* bonus_fix_1_ (Stages.asm): Break the Targets and Board the Platforms stages use the bonus ground. id_fix_2_ first runs
       * a nonzero function (crash_btt_setup, crash_btp_setup), which then jumps to the bonus ground setup (0x80105700). */
      switch (grRemixGetStageClass(gkind))
 diff --git a/src/gr/grremix/grremixstage.h b/src/gr/grremix/grremixstage.h
-index 15afdce..5859a72 100644
+index 15afdce..101c0f9 100644
 --- a/src/gr/grremix/grremixstage.h
 +++ b/src/gr/grremix/grremixstage.h
-@@ -15,6 +15,9 @@
+@@ -15,6 +15,10 @@
  
  #define GRREMIX_KIND_START 0x29 /* first custom stage (Deku Tree) */
  #define GRREMIX_KIND_MAX 0xD7 /* Stages.MAX_STAGE_ID */
 +#define GRREMIX_KIND_CHANNELS 0xD8 /* Channel Surfing: this port's own (grremixchannels.c), with no row in the Remix tables */
 +#define GRREMIX_KIND_IKEA 0xD9 /* a store on a piece of its car park (tools/install_ikea_stage.py); nor has it */
-+#define GRREMIX_KIND_IS_OWN(gkind) (((gkind) == GRREMIX_KIND_CHANNELS) || ((gkind) == GRREMIX_KIND_IKEA))
++#define GRREMIX_KIND_KMART 0xDA /* another, whose shopping carts roll (grremixkmart.c, tools/install_kmart_stage.py) */
++#define GRREMIX_KIND_IS_OWN(gkind) (((gkind) == GRREMIX_KIND_CHANNELS) || ((gkind) == GRREMIX_KIND_IKEA) || ((gkind) == GRREMIX_KIND_KMART))
  
  /* Stages.function_table entries that are not a hazard routine of the Remix build. */
  #define GRREMIX_FUNC_CLONE 0x801056F8 /* Stages.function.CLONE: a "jr ra"; the stage has no hazard code */
@@ -8018,16 +8602,20 @@ index b9200f1..de6fc5b 100644
          out_tracks[slot] = (alternate == GRREMIX_ALT_MUSIC_NONE) ? GMREMIX_BGM_NO_TRACK : (s32)alternate;
      }
 diff --git a/src/gr/grremix/grremixyoshiclouds.c b/src/gr/grremix/grremixyoshiclouds.c
-index 88f6954..f14e562 100644
+index 88f6954..ad2d7a4 100644
 --- a/src/gr/grremix/grremixyoshiclouds.c
 +++ b/src/gr/grremix/grremixyoshiclouds.c
-@@ -59,6 +59,10 @@ u8 grRemixYosterCloudMatrixKind(void)
+@@ -59,6 +59,14 @@ u8 grRemixYosterCloudMatrixKind(void)
  /** Stages.stage_hazard_table entry of a stage; ids past the table have neither hazards nor movement. */
  static s32 grRemixStageHazardType(s32 gkind)
  {
 +    if (gkind == GRREMIX_KIND_CHANNELS)
 +    {
 +        return GRREMIX_PLATFORM_HAZARD_TYPE_HAZARDS | GRREMIX_PLATFORM_HAZARD_TYPE_MOVEMENT;
++    }
++    if (gkind == GRREMIX_KIND_KMART)
++    {
++        return GRREMIX_PLATFORM_HAZARD_TYPE_MOVEMENT;
 +    }
      if ((gkind < 0) || (gkind > GRREMIX_KIND_MAX))
      {
@@ -8077,7 +8665,7 @@ index 6eb9b70..4bf6109 100644
  
  // 0x80104998
 diff --git a/src/if/ifcommon.c b/src/if/ifcommon.c
-index 9b7f0d0..15b0e4b 100644
+index 9b7f0d0..e6a1230 100644
 --- a/src/if/ifcommon.c
 +++ b/src/if/ifcommon.c
 @@ -35,6 +35,27 @@
@@ -8135,7 +8723,69 @@ index 9b7f0d0..15b0e4b 100644
  {
  #ifdef PORT
      if (port_enhancement_is_hud_disabled()) return;
-@@ -2866,7 +2887,7 @@ void ifCommonSuddenDeathMakeInterface(void)
+@@ -1503,6 +1524,61 @@ void ifCommonPlayerStockSetLUT(s32 player, s32 lut_id, FTAttributes *attr)
+ #endif
+ }
+ 
++#ifdef PORT
++void ifCommonPlayerSwapFighterIcons(s32 player)
++{
++    FTStruct *fp = ftGetStruct(gSCManagerBattleState->players[player].fighter_gobj);
++    FTSprites *sprites = (FTSprites*)PORT_RESOLVE(fp->attr->sprites);
++    GObj *interface_gobj;
++    SObj *sobj;
++    Sprite *sprite;
++
++    if (sprites == NULL)
++    {
++        return;
++    }
++    sprite = (Sprite*)PORT_RESOLVE(sprites->stock_sprite);
++    interface_gobj = sIFCommonPlayerStocksGObj[player];
++
++    if ((sprite != NULL) && (interface_gobj != NULL) && (gSCManagerBattleState->players[player].is_single_stockicon != FALSE))
++    {
++        ifCommonPortFixupSpriteFull(sprite);
++
++        sobj = SObjGetStruct(interface_gobj);
++        sobj->sprite = *sprite;
++        sobj->sprite.attr = SP_TEXSHUF | SP_TRANSPARENT;
++        sobj->sprite.LUT = ifCommonGetFighterStockLUT(fp, (u32*)PORT_RESOLVE(sprites->stock_luts));
++    }
++    sprite = (Sprite*)PORT_RESOLVE(sprites->emblem);
++    interface_gobj = sIFCommonPlayerDamageInterface[player].interface_gobj;
++
++    if ((sprite != NULL) && (interface_gobj != NULL))
++    {
++        Sprite last;
++
++        ifCommonPortFixupSpriteFull(sprite);
++
++        sobj = SObjGetStruct(interface_gobj);
++        last = sobj->sprite;
++
++        /* A fighter without a logo left an empty picture here, and a hidden one stays hidden. */
++        if (!(last.attr & SP_HIDDEN))
++        {
++            sobj->sprite = *sprite;
++            sobj->sprite.scalex = last.scalex;
++            sobj->sprite.scaley = last.scaley;
++            sobj->sprite.red = last.red;
++            sobj->sprite.green = last.green;
++            sobj->sprite.blue = last.blue;
++            sobj->sprite.alpha = last.alpha;
++            sobj->sprite.attr = last.attr;
++            sobj->pos.x += (last.width - sobj->sprite.width) * last.scalex * 0.5F;
++            sobj->pos.y += (last.height - sobj->sprite.height) * last.scaley * 0.5F;
++        }
++    }
++}
++#endif
++
+ // 0x8010FFA8
+ void ifCommonPlayerStockSingleMakeInterface(s32 player)
+ {
+@@ -2866,7 +2942,7 @@ void ifCommonSuddenDeathMakeInterface(void)
  }
  
  // 0x80112C18
@@ -8144,7 +8794,7 @@ index 9b7f0d0..15b0e4b 100644
  {
  #ifdef PORT
      if (port_enhancement_is_hud_disabled()) return;
-@@ -3084,6 +3105,15 @@ void ifCommonTimerFuncRun(GObj *interface_gobj)
+@@ -3084,6 +3160,15 @@ void ifCommonTimerFuncRun(GObj *interface_gobj)
      }
  }
  
@@ -8160,7 +8810,7 @@ index 9b7f0d0..15b0e4b 100644
  // 0x80113398
  void ifCommonTimerMakeInterface(void (*proc)(void))
  {
-@@ -3861,9 +3891,116 @@ void ifCommonSetMaxNumGObj(void)
+@@ -3861,9 +3946,116 @@ void ifCommonSetMaxNumGObj(void)
      }
  }
  
@@ -8278,10 +8928,21 @@ index 9b7f0d0..15b0e4b 100644
      gmRemixBgmSwapFdIntroUpdate();
  #endif
 diff --git a/src/if/ifcommon.h b/src/if/ifcommon.h
-index ae9ee1d..e01f869 100644
+index ae9ee1d..4170fa8 100644
 --- a/src/if/ifcommon.h
 +++ b/src/if/ifcommon.h
-@@ -89,6 +89,9 @@ extern void ifCommonTimerInitAnnouncedSeconds(void);
+@@ -39,6 +39,10 @@ extern void ifCommonPlayerStockMultiProcDisplay(GObj *interface_gobj);
+ extern void ifCommonPlayerStockSetIconAttr(void);
+ extern void ifCommonPlayerStockMultiMakeInterface(s32 player);
+ extern void ifCommonPlayerStockSingleProcDisplay(GObj *interface_gobj);
++#ifdef PORT
++/** Shows the stock icon and the series logo of the fighter a slot has now, after another fighter took it over. */
++extern void ifCommonPlayerSwapFighterIcons(s32 player);
++#endif
+ extern void ifCommonPlayerStockSetLUT(s32 player, s32 lut_id, FTAttributes *attr);
+ extern void ifCommonPlayerStockSingleMakeInterface(s32 player);
+ extern void ifCommonPlayerStockStealProcUpdate(GObj *interface_gobj);
+@@ -89,6 +93,9 @@ extern void ifCommonTimerInitAnnouncedSeconds(void);
  extern SObj* ifCommonTimerMakeDigits(void);
  extern void ifCommonTimerFuncRun(GObj *interface_gobj);
  extern void ifCommonTimerMakeInterface(void (*proc)(void));
@@ -8774,6 +9435,20 @@ index 6969d27..6a273f9 100644
      {
          return row->scene;
      }
+diff --git a/src/mn/mncommon/mnremixtitleversion.h b/src/mn/mncommon/mnremixtitleversion.h
+index af80ac1..4168fd2 100644
+--- a/src/mn/mncommon/mnremixtitleversion.h
++++ b/src/mn/mncommon/mnremixtitleversion.h
+@@ -4,7 +4,8 @@
+ #include <ssb_types.h>
+ 
+ /* Boot.asm string_version, drawn by Boot.draw_version_on_title_screen_ (Render.asm _title branch). */
+-#define MN_REMIX_TITLE_VERSION_TEXT "Smash Remix v2.0.1"
++#include "remix/remix_port_version.h"
++#define MN_REMIX_TITLE_VERSION_TEXT "Smash Remix v2.0.1   Port v" REMIX_PORT_VERSION
+ 
+ /* Slot of remix_hud_text (port/remix/remix_hud_text.h) taken by the title screen; no other label is drawn in that scene. */
+ #define MN_REMIX_TITLE_VERSION_SLOT 3
 diff --git a/src/mn/mndata/mnremixcharacters.c b/src/mn/mndata/mnremixcharacters.c
 index 7993dde..f0b2d5f 100644
 --- a/src/mn/mndata/mnremixcharacters.c
@@ -8817,10 +9492,10 @@ index 7993dde..f0b2d5f 100644
      {
          return FALSE;
 diff --git a/src/mn/mnmaps/mnmaps.c b/src/mn/mnmaps/mnmaps.c
-index e26a316..4504c19 100644
+index e26a316..ec66889 100644
 --- a/src/mn/mnmaps/mnmaps.c
 +++ b/src/mn/mnmaps/mnmaps.c
-@@ -484,6 +484,10 @@ void mnMapsAllocModelHeaps(void)
+@@ -484,6 +484,12 @@ void mnMapsAllocModelHeaps(void)
  			max = size;
  		}
  	}
@@ -8828,10 +9503,12 @@ index e26a316..4504c19 100644
 +	max = (max < size) ? size : max;
 +	size = lbRelocGetFileSize(grRemixGetGroundFileInfo(GRREMIX_KIND_IKEA).file_id);
 +	max = (max < size) ? size : max;
++	size = lbRelocGetFileSize(grRemixGetGroundFileInfo(GRREMIX_KIND_KMART).file_id);
++	max = (max < size) ? size : max;
  #else
  	for (i = 0; i < ARRAY_COUNT(dMNMapsFileInfos); i++)
  	{
-@@ -2337,13 +2341,33 @@ void mnMapsPreviewCameraThreadUpdate(GObj *gobj)
+@@ -2337,13 +2343,33 @@ void mnMapsPreviewCameraThreadUpdate(GObj *gobj)
  
  // 0x80133A00
  // In-page-only vertical move (row 1 ↔ row 2). Page transitions stay horizontal.
@@ -8866,7 +9543,7 @@ index e26a316..4504c19 100644
  #endif
  	if (is_down != FALSE)
  	{
-@@ -2372,7 +2396,7 @@ s32 mnMapsGetHorizontalSlot(s32 slot, sb32 is_right)
+@@ -2372,7 +2398,7 @@ s32 mnMapsGetHorizontalSlot(s32 slot, sb32 is_right)
  
  #ifdef REGION_REMIX
  	/* Stages.asm right_ and left_: the column wraps, the row and the page stay */
@@ -8875,7 +9552,7 @@ index e26a316..4504c19 100644
  #endif
  	for (i = 0; i < nMNMapsSlotCount; i++)
  	{
-@@ -2777,7 +2801,7 @@ void mnMapsInitVars(void)
+@@ -2777,7 +2803,7 @@ void mnMapsInitVars(void)
  	}
  #ifdef REGION_REMIX
  	sMNMapsCursorPage = mnRemixStageGridRulesClampPage(sMNMapsRemixSavedPage, sMNMapsPageCount);
@@ -8884,7 +9561,7 @@ index e26a316..4504c19 100644
  #endif
  #ifdef PORT
  	{
-@@ -2857,7 +2881,7 @@ static void mnMapsRemixMoveRouletteCursor(void)
+@@ -2857,7 +2883,7 @@ static void mnMapsRemixMoveRouletteCursor(void)
  	}
  	while (mnRemixStageGridRulesRouletteRerolls(row, column) != 0);
  
@@ -8893,7 +9570,7 @@ index e26a316..4504c19 100644
  	port_log("[mnmaps] roulette jumps to page %d slot %d stage %d\n", (int)sMNMapsCursorPage, (int)sMNMapsCursorSlot, (int)mnMapsGetGroundKind(sMNMapsCursorSlot));
  	func_800269C0_275C0(nMNMapsRemixFGMScroll);
  	mnMapsMakeNameAndEmblem(sMNMapsCursorSlot);
-@@ -2929,6 +2953,7 @@ static sb32 mnMapsRemixUpdatePage(void)
+@@ -2929,6 +2955,7 @@ static sb32 mnMapsRemixUpdatePage(void)
  		return FALSE;
  	}
  	sMNMapsCursorPage = page;
@@ -8902,26 +9579,27 @@ index e26a316..4504c19 100644
  	{
  		func_800269C0_275C0(nSYAudioFGMMenuScroll2);
 diff --git a/src/mn/mnmaps/mnremixemblem.c b/src/mn/mnmaps/mnremixemblem.c
-index 6ecefdd..4bfab9e 100644
+index 6ecefdd..9d958e1 100644
 --- a/src/mn/mnmaps/mnremixemblem.c
 +++ b/src/mn/mnmaps/mnremixemblem.c
-@@ -12,6 +12,9 @@
+@@ -12,6 +12,10 @@
  #include <string.h>
  #include "remix/remix_ram_image.h"
  #include "remix/remix_symbols.h"
 +#include "remix/remix_channel_stage.h"
 +#include "remix/remix_ikea_stage.h"
++#include "remix/remix_kmart_stage.h"
 +#include "gr/grremix/grremixstage.h"
  #include "mn/mnmaps/mnremixemblem.h"
  
  #define MNREMIX_EMBLEM_ENTRY_SIZE 12
-@@ -59,6 +62,14 @@ sb32 mnRemixMapsGetEmblem(s32 gkind, u32 *sprite_offset, f32 *pos_x, f32 *pos_y)
+@@ -59,6 +63,14 @@ sb32 mnRemixMapsGetEmblem(s32 gkind, u32 *sprite_offset, f32 *pos_x, f32 *pos_y)
      u32 series, offset, x_bits, y_bits;
      u32 entry;
  
 +    if (GRREMIX_KIND_IS_OWN(gkind))
 +    {
-+        *sprite_offset = (gkind == GRREMIX_KIND_IKEA) ? IKEA_STAGE_EMBLEM : CHANNEL_STAGE_EMBLEM;
++        *sprite_offset = (gkind == GRREMIX_KIND_IKEA) ? IKEA_STAGE_EMBLEM : (gkind == GRREMIX_KIND_KMART) ? KMART_STAGE_EMBLEM : CHANNEL_STAGE_EMBLEM;
 +        *pos_x = 3.0F;
 +        *pos_y = 19.0F;
 +
@@ -8944,10 +9622,10 @@ index 3a5bcb7..ca4e56b 100644
  /* Stages.ICON_WIDTH + 2 and ICON_HEIGHT + 2: the cursor step. The icon step is the width of the image (40 and 30) plus the padding 2. */
  #define MNREMIX_GRID_STEP_X 42
 diff --git a/src/mn/mnmaps/mnremixstagepages.c b/src/mn/mnmaps/mnremixstagepages.c
-index 0696094..3ea7356 100644
+index 0696094..ffe1afe 100644
 --- a/src/mn/mnmaps/mnremixstagepages.c
 +++ b/src/mn/mnmaps/mnremixstagepages.c
-@@ -53,6 +53,18 @@ s32 mnRemixStagePagesLoad(sb32 is_tournament, s32 out_gkinds[MNREMIX_GRID_PAGES_
+@@ -53,6 +53,19 @@ s32 mnRemixStagePagesLoad(sb32 is_tournament, s32 out_gkinds[MNREMIX_GRID_PAGES_
              out_gkinds[page][cell] = mnRemixStagePagesReadCell(table_addr, mnRemixStageGridRulesGetTableIndex(page, cell));
          }
      }
@@ -8960,6 +9638,7 @@ index 0696094..3ea7356 100644
 +        }
 +        out_gkinds[page_count][0] = GRREMIX_KIND_CHANNELS;
 +        out_gkinds[page_count][1] = GRREMIX_KIND_IKEA;
++        out_gkinds[page_count][2] = GRREMIX_KIND_KMART;
 +        out_gkinds[page_count][MNREMIX_GRID_CELLS - 1] = nGRRemixStage_RANDOM;
 +        page_count++;
 +    }
@@ -8967,16 +9646,20 @@ index 0696094..3ea7356 100644
  
      return page_count;
 diff --git a/src/mn/mnmaps/mnremixstagepanel.c b/src/mn/mnmaps/mnremixstagepanel.c
-index 9b74010..c8d5594 100644
+index 9b74010..f074293 100644
 --- a/src/mn/mnmaps/mnremixstagepanel.c
 +++ b/src/mn/mnmaps/mnremixstagepanel.c
-@@ -143,6 +143,10 @@ static void mnRemixStagePanelSetVisible(GObj *gobj, sb32 is_visible)
+@@ -143,6 +143,14 @@ static void mnRemixStagePanelSetVisible(GObj *gobj, sb32 is_visible)
  /** Stages.stage_hazard_table entry; the RANDOM square and ids past the table have nothing to switch off. */
  static s32 mnRemixStagePanelReadHazardType(s32 gkind)
  {
 +    if (gkind == GRREMIX_KIND_CHANNELS)
 +    {
 +        return MNREMIX_HAZARD_TYPE_BOTH;
++    }
++    if (gkind == GRREMIX_KIND_KMART)
++    {
++        return MNREMIX_HAZARD_TYPE_MOVEMENT;
 +    }
      if ((gkind < 0) || (gkind > GRREMIX_KIND_MAX))
      {
@@ -10065,6 +10748,32 @@ index a16394c..b3acc4b 100644
          break;
  
      case MNREMIX_COSTUME_BUTTON_UP:
+diff --git a/src/mn/mnplayers/mnremixcsshighscores.c b/src/mn/mnplayers/mnremixcsshighscores.c
+index f4ba2d4..3e62fc7 100644
+--- a/src/mn/mnplayers/mnremixcsshighscores.c
++++ b/src/mn/mnplayers/mnremixcsshighscores.c
+@@ -12,6 +12,9 @@
+ #include "sc/sc1pmode/sc1premixenemy.h"
+ #include "sc/sc1pmode/sc1premixhighscores.h"
+ 
++/* The port option "Keep High Scores On": no option turns the records off. */
++extern int port_enhancement_keep_high_scores(void);
++
+ #define HIGH_SCORES_TOGGLE_CAPACITY 96
+ /* Render.draw_string(0x22, 0x1B, string_high_scores_disabled, ..., 0x43400000, 0x43590000, 0xFF8080FF, 0x3F500000, LEFT), CharacterSelect.asm 4767 */
+ #define HIGH_SCORES_TEXT_SLOT 96
+@@ -52,6 +55,11 @@ sb32 mnRemixCssHighScoresUpdate(s32 mode, const s32 *item_values)
+ 
+     mnRemixCssHighScoresReadGlobals(&globals);
+     is_enabled = (mnRemixPanelMenuRulesHighScoresEnabled(mode, item_values, &globals) != 0) ? TRUE : FALSE;
++
++    if (port_enhancement_keep_high_scores() != 0)
++    {
++        is_enabled = TRUE;
++    }
+     sc1PRemixHighScoresSetEnabled(is_enabled);
+ 
+     if (is_enabled == FALSE)
 diff --git a/src/mn/mnplayers/mnremixcssindicators.c b/src/mn/mnplayers/mnremixcssindicators.c
 index c485e27..cbaf143 100644
 --- a/src/mn/mnplayers/mnremixcssindicators.c
@@ -10498,10 +11207,17 @@ index 8293372..ff54f88 100644
      {
          return -1;
 diff --git a/src/mn/mnvsmode/mnvsresults.c b/src/mn/mnvsmode/mnvsresults.c
-index 366de62..52e10f4 100644
+index 366de62..51f5b2e 100644
 --- a/src/mn/mnvsmode/mnvsresults.c
 +++ b/src/mn/mnvsmode/mnvsresults.c
-@@ -418,7 +418,12 @@ void mnVSResultsAnnounceWinner(void)
+@@ -1,3 +1,6 @@
++#if defined(PORT) && defined(REGION_REMIX)
++#include "remix/remix_added_fighters.h"
++#endif
+ #include <mn/menu.h>
+ #include <ft/fighter.h>
+ #include <gr/ground.h>
+@@ -418,7 +421,12 @@ void mnVSResultsAnnounceWinner(void)
  #if defined(PORT) && defined(REGION_REMIX)
  			if (mnRemixResultsRulesIsExtendedFkind(wk) != 0)
  			{
@@ -10515,7 +11231,7 @@ index 366de62..52e10f4 100644
  				break;
  			}
  #endif
-@@ -1554,7 +1559,7 @@ void mnVSResultsMakeWinnerText(s32 winner)
+@@ -1554,7 +1562,7 @@ void mnVSResultsMakeWinnerText(s32 winner)
  #if defined(PORT) && defined(REGION_REMIX)
  		if (MNVSRESULTS_IS_EXTENDED_FKIND(winner))
  		{
@@ -10524,7 +11240,7 @@ index 366de62..52e10f4 100644
  			return;
  		}
  #endif
-@@ -1595,7 +1600,7 @@ static void mnVSResultsMakeRemixFighterName(s32 fkind)
+@@ -1595,7 +1603,7 @@ static void mnVSResultsMakeRemixFighterName(s32 fkind)
  	char name[MNREMIX_RESULTS_NAME_BUFFER_SIZE];
  	f32 x, scale;
  
@@ -10533,6 +11249,55 @@ index 366de62..52e10f4 100644
  	{
  		return;
  	}
+@@ -3263,9 +3271,32 @@ void mnVSResultsInitVars(void)
+ 	}
+ }
+ 
++#if defined(PORT) && defined(REGION_REMIX)
++/* Gex's victory music is a song from his own game (extra_fgm.c), not one of the sequences: the results music waits for this long. */
++#define MNVSRESULTS_GEX_THEME_FGM 0x815
++#define MNVSRESULTS_GEX_THEME_TICS 640
++
++static s32 sMNVSResultsThemeTics;
++#endif
++
+ // 0x801377C0
+ void mnVSResultsAudioThreadUpdate(GObj *gobj)
+ {
++#if defined(PORT) && defined(REGION_REMIX)
++	if (sMNVSResultsThemeTics != 0)
++	{
++		while (sMNVSResultsThemeTics != 0)
++		{
++			sMNVSResultsThemeTics--;
++			gcSleepCurrentGObjThread(1);
++		}
++		if (gSCManagerSceneData.scene_curr == nSCKindVSResults)
++		{
++			syAudioPlayBGM(0, nSYAudioBGMResults);
++		}
++		gcEjectGObj(NULL);
++	}
++#endif
+ 	while (gSYAudioCSPlayers[0]->state == AL_STOPPED)
+ 	{
+ 		gcSleepCurrentGObjThread(1);
+@@ -3584,6 +3615,15 @@ void mnVSResultsPlayWinBGM(void)
+ #ifdef REGION_REMIX
+ 	s32 remix_bgm = mnRemixResultsGetWinBGM(mnVSResultsGetFighterKind(mnVSResultsGetWinPlayer()));
+ 
++	sMNVSResultsThemeTics = 0;
++
++	if (mnVSResultsGetFighterKind(mnVSResultsGetWinPlayer()) == REMIX_GEX)
++	{
++		sMNVSResultsThemeTics = MNVSRESULTS_GEX_THEME_TICS;
++		func_800269C0_275C0(MNVSRESULTS_GEX_THEME_FGM);
++		return;
++	}
++
+ 	if (remix_bgm >= 0)
+ 	{
+ 		port_log("SSB64: results win BGM fkind=%d bgm=%d\n", mnVSResultsGetFighterKind(mnVSResultsGetWinPlayer()), remix_bgm);
 diff --git a/src/mp/mpcollision.c b/src/mp/mpcollision.c
 index 2d2d800..cc0989e 100644
 --- a/src/mp/mpcollision.c
@@ -10619,7 +11384,7 @@ index 1c1be7b..54de98f 100644
  		ifCommonTimerMakeDigits();
  	}
 diff --git a/src/sc/sc1pmode/sc1pgame.c b/src/sc/sc1pmode/sc1pgame.c
-index ccdfa69..009a2fe 100644
+index ccdfa69..37c0239 100644
 --- a/src/sc/sc1pmode/sc1pgame.c
 +++ b/src/sc/sc1pmode/sc1pgame.c
 @@ -21,6 +21,8 @@
@@ -10779,7 +11544,166 @@ index ccdfa69..009a2fe 100644
  // 0x8018D45C
  void sc1PGameGetRandomStartPosition(Vec3f *mapobj_pos, s32 mapobj_kind)
  {
-@@ -2827,6 +2963,12 @@ void sc1PGameFuncStart(void)
+@@ -1182,6 +1318,81 @@ void sc1PGameSetupEnemyPlayer(SC1PGameStage *stagesetup, SC1PGameComputer *comse
+     sSC1PGameTeamPlayersRemaining--;
+ }
+ 
++#ifdef PORT
++#define SC1PGAME_QUEUE_MAX 4
++
++/* Co-op: opponents that found no free port at the start of the stage. */
++static s32 sSC1PGameQueueFkinds[SC1PGAME_QUEUE_MAX];
++static s32 sSC1PGameQueueCount;
++static s32 sSC1PGameQueueNext;
++
++static s32 sc1PGameCoopGetEnemyPorts(s32 ally_count)
++{
++    /* The partner is the first ally. */
++    return GMCOMMON_PLAYERS_MAX - 1 - ((ally_count > 1) ? ally_count : 1);
++}
++
++/* Loads the waiting opponents, and gives every opponent of the stage a buffer that fits the largest animation of all of them. */
++static void sc1PGameCoopSetupQueue(void)
++{
++    size_t largest_size = 0;
++    s32 i;
++
++    if (sSC1PGameQueueCount == 0)
++    {
++        return;
++    }
++    for (i = 0; i < sSC1PGameQueueCount; i++)
++    {
++        ftManagerSetupFilesAllKind(sSC1PGameQueueFkinds[i]);
++
++        if (largest_size < port_fighter_data(sSC1PGameQueueFkinds[i])->file_anim_size)
++        {
++            largest_size = port_fighter_data(sSC1PGameQueueFkinds[i])->file_anim_size;
++        }
++    }
++    for (i = 0; i < ARRAY_COUNT(gSCManagerBattleState->players); i++)
++    {
++        size_t size;
++
++        if ((gSCManagerBattleState->players[i].pkind == nFTPlayerKindNot) || (gSCManagerBattleState->players[i].is_spgame_enemy == FALSE))
++        {
++            continue;
++        }
++        ftManagerSetupFilesAllKind(gSCManagerBattleState->players[i].fkind);
++        size = port_fighter_data(gSCManagerBattleState->players[i].fkind)->file_anim_size;
++        sSC1PGamePlayerSetups[i].figatree = syTaskmanMalloc((size > largest_size) ? size : largest_size, 0x10);
++    }
++}
++
++/* The next waiting opponent takes over a port. */
++static sb32 sc1PGameCoopTakeQueued(s32 player)
++{
++    if (sSC1PGameQueueNext >= sSC1PGameQueueCount)
++    {
++        return FALSE;
++    }
++    gSCManagerBattleState->players[player].fkind = sSC1PGameQueueFkinds[sSC1PGameQueueNext++];
++    gSCManagerBattleState->players[player].costume = 0;
++    gSCManagerBattleState->players[player].shade = 0;
++    gSCManagerBattleState->players[player].costume = sc1PGameGetNextFreeCostume(player);
++    port_log("co-op: fkind 0x%02X enters on port %d\n", (int)gSCManagerBattleState->players[player].fkind, (int)player);
++
++    return TRUE;
++}
++
++/* Where a waiting opponent drops in: over a start point of an opponent, on stages without the drop points of the team stages. */
++static void sc1PGameCoopGetDropPosition(Vec3f *pos, s32 player)
++{
++    if (mpCollisionGetMapObjCountKind(nMPMapObjKind1PGameEnemyTeam) != 0)
++    {
++        sc1PGameGetRandomStartPosition(pos, nMPMapObjKind1PGameEnemyTeam);
++        return;
++    }
++    sc1PGameGetStartPosition(pos, sSC1PGamePlayerSetups[player].mapobj_kind);
++}
++#endif
++
+ // 0x8018D60C
+ void sc1PGameSetupStageAll(void)
+ {
+@@ -1191,6 +1402,9 @@ void sc1PGameSetupStageAll(void)
+     u16 flags;
+     s32 i;
+ 
++#ifdef PORT
++    sSC1PGameQueueCount = sSC1PGameQueueNext = 0;
++#endif
+ #if defined(PORT) && defined(REGION_REMIX)
+     if (sc1PRemix1PIsActive() != FALSE)
+     {
+@@ -1425,6 +1639,17 @@ void sc1PGameSetupStageAll(void)
+         }
+         for (i = 0; i < stagesetup->opponent_count; i++)
+         {
++#ifdef PORT
++            /* Co-op: with two players only two ports are left (one, where a CPU ally joins). The other opponents
++             * wait and take the port of the first one that is out, like in Multi-Man. */
++            if (sc1PManagerIsCoopActive() && (i >= sc1PGameCoopGetEnemyPorts(stagesetup->ally_count)) && (sSC1PGameQueueCount < SC1PGAME_QUEUE_MAX))
++            {
++                sSC1PGameQueueFkinds[sSC1PGameQueueCount] = (i < ARRAY_COUNT(stagesetup->fkind)) ? stagesetup->fkind[i] : stagesetup->opponent_behavior;
++                port_log("co-op: opponent %d (fkind 0x%02X) waits\n", (int)i, (int)sSC1PGameQueueFkinds[sSC1PGameQueueCount]);
++                sSC1PGameQueueCount++;
++                continue;
++            }
++#endif
+             player = sc1PGameGetNextFreePlayerPort(player);
+ 
+             sc1PGameSetupEnemyPlayer(stagesetup, comsetup, player, i);
+@@ -1726,6 +1951,9 @@ void sc1PGameSetupStageAll(void)
+ // 0x8018E18C - Spawn next member of enemy team
+ void sc1PGameSpawnEnemyTeamNext(GObj *player_gobj)
+ {
++#ifdef PORT
++    sb32 is_queued = FALSE;
++#endif
+     FTStruct *fp;
+     FTAttributes *attr;
+     void *unused2;
+@@ -1758,6 +1986,9 @@ void sc1PGameSpawnEnemyTeamNext(GObj *player_gobj)
+         ftManagerDestroyFighter(player_gobj);
+ 
+         gSCManagerBattleState->players[player].stock_count = 0;
++#ifdef PORT
++        is_queued = sc1PGameCoopTakeQueued(player);
++#endif
+ 
+         switch (gSCManagerSceneData.spgame_stage)
+         {
+@@ -1807,6 +2038,14 @@ void sc1PGameSpawnEnemyTeamNext(GObj *player_gobj)
+ 
+         desc.fkind = gSCManagerBattleState->players[player].fkind;
+ 
++#ifdef PORT
++        if (is_queued != FALSE)
++        {
++            sSC1PGamePlayerSetups[player].team_order = sSC1PGameEnemyPlayerCount - sSC1PGameTeamPlayersRemaining - 1;
++            sc1PGameCoopGetDropPosition(&desc.pos, player);
++        }
++        else
++#endif
+         sc1PGameGetRandomStartPosition(&desc.pos, nMPMapObjKind1PGameEnemyTeam);
+ 
+         desc.pos.y = (gMPCollisionGroundData->camera_bound_top + gMPCollisionGroundData->map_bound_top) * 0.5F;
+@@ -1857,6 +2096,13 @@ void sc1PGameSpawnEnemyTeamNext(GObj *player_gobj)
+         com_gobj = ftManagerMakeFighter(&desc);
+ 
+         fp = ftGetStruct(com_gobj);
++#ifdef PORT
++        if (is_queued != FALSE)
++        {
++            gSCManagerBattleState->players[player].fighter_gobj = com_gobj;
++            ifCommonPlayerSwapFighterIcons(player);
++        }
++#endif
+ 
+         ftParamInitPlayerBattleStats(player, com_gobj);
+         ftParamUnlockPlayerControl(com_gobj);
+@@ -2827,6 +3073,12 @@ void sc1PGameFuncStart(void)
  #endif
          for (i = polygon_first; i <= polygon_last; i++)
          {
@@ -10792,7 +11716,7 @@ index ccdfa69..009a2fe 100644
              ftManagerSetupFilesAllKind(i);
          }
          largest_size = 0;
-@@ -2834,6 +2976,12 @@ void sc1PGameFuncStart(void)
+@@ -2834,6 +3086,12 @@ void sc1PGameFuncStart(void)
          for (i = polygon_first; i <= polygon_last; i++)
          {
  #ifdef PORT
@@ -10805,7 +11729,17 @@ index ccdfa69..009a2fe 100644
              if (largest_size < port_fighter_data(i)->file_anim_size)
              {
                  largest_size = port_fighter_data(i)->file_anim_size;
-@@ -2887,7 +3035,7 @@ void sc1PGameFuncStart(void)
+@@ -2862,6 +3120,9 @@ void sc1PGameFuncStart(void)
+         }
+         break;
+     }
++#ifdef PORT
++    sc1PGameCoopSetupQueue();
++#endif
+     for (i = 0; i < (ARRAY_COUNT(gSCManagerBattleState->players) + ARRAY_COUNT(sSC1PGamePlayerSetups)) / 2; i++)
+     {
+         desc = dFTManagerDefaultFighterDesc;
+@@ -2887,7 +3148,7 @@ void sc1PGameFuncStart(void)
          if (sc1PManagerIsCoopActive() && (i == gSCManagerSceneData.coop_player2) &&
              (sSC1PGamePlayerSetups[i].mapobj_kind == sSC1PGamePlayerSetups[gSCManagerSceneData.player].mapobj_kind))
          {
@@ -10946,10 +11880,17 @@ index 7acc193..f95e719 100644
  
  /** TRUE when a human with costume 0 shares the look of this opponent: a polygon against an original polygon, Giant DK against DK. */
 diff --git a/src/sc/sc1pmode/sc1pmanager.c b/src/sc/sc1pmode/sc1pmanager.c
-index 2251911..1dc11c2 100644
+index 2251911..b19f41c 100644
 --- a/src/sc/sc1pmode/sc1pmanager.c
 +++ b/src/sc/sc1pmode/sc1pmanager.c
-@@ -13,6 +13,7 @@
+@@ -1,3 +1,6 @@
++#if defined(PORT) && defined(REGION_REMIX)
++#include "gm/gmremixmatchtools.h"
++#endif
+ #include <gr/ground.h>
+ #include <ft/fighter.h>
+ #include <sc/scene.h>
+@@ -13,6 +16,7 @@
  #include "gm/gmremixpractice.h"
  #endif
  #ifdef PORT
@@ -10957,7 +11898,7 @@ index 2251911..1dc11c2 100644
  #include <mn/mncommon/mncongra.h>
  #include <mn/mncommon/mnmessage.h>
  #include <mn/mn1pmode/mn1pcontinue.h>
-@@ -381,6 +382,34 @@ void sc1PManagerUpdateScene(void)
+@@ -381,6 +385,34 @@ void sc1PManagerUpdateScene(void)
      gSCManager1PGameBattleState.players[gSCManagerSceneData.player].tag = gSCManagerSceneData.player;
      gSCManager1PGameBattleState.players[gSCManagerSceneData.player].fkind = gSCManagerSceneData.fkind;
      gSCManager1PGameBattleState.players[gSCManagerSceneData.player].costume = gSCManagerSceneData.costume;
@@ -10992,6 +11933,69 @@ index 2251911..1dc11c2 100644
  #if defined(PORT) && defined(REGION_REMIX)
      /* stock_prevent: a run of All-Star that already began keeps the stocks the player has */
      if (sc1PRemixAllstarKeepsRunState() == FALSE)
+@@ -606,8 +638,18 @@ void sc1PManagerUpdateScene(void)
+                 gSCManagerSceneData.scene_prev = nSCKind1PGame;
+                 gSCManagerSceneData.scene_curr = nSCKind1PBonusStage;
+ 
+-                sc1PBonusStageStartScene();
+-                SC1P_PORT_RESET_BAIL();
++#if defined(PORT) && defined(REGION_REMIX)
++                gmRemixMatchSaveRun();
++
++                do
++#endif
++                {
++                    sc1PBonusStageStartScene();
++                    SC1P_PORT_RESET_BAIL();
++                }
++#if defined(PORT) && defined(REGION_REMIX)
++                while (gmRemixMatchConsumeReset() != FALSE);
++#endif
+                 break;
+ 
+             default:
+@@ -625,8 +667,18 @@ void sc1PManagerUpdateScene(void)
+                  * gameplay gate in controller.c (issue #97). */
+                 gSCManagerSceneData.scene_curr = nSCKind1PGame;
+ #endif
+-                sc1PGameStartScene();
+-                SC1P_PORT_RESET_BAIL();
++#if defined(PORT) && defined(REGION_REMIX)
++                gmRemixMatchSaveRun();
++
++                do
++#endif
++                {
++                    sc1PGameStartScene();
++                    SC1P_PORT_RESET_BAIL();
++                }
++#if defined(PORT) && defined(REGION_REMIX)
++                while (gmRemixMatchConsumeReset() != FALSE);
++#endif
+ 
+                 if (gSCManagerSceneData.spgame_stage != nSC1PGameStageBonus3)
+                 {
+@@ -866,8 +918,18 @@ skip_main_stages:
+          * gameplay gate fires during challenger battles too. */
+         gSCManagerSceneData.scene_curr = nSCKind1PGame;
+ #endif
+-        sc1PGameStartScene();
+-        SC1P_PORT_RESET_BAIL();
++#if defined(PORT) && defined(REGION_REMIX)
++        gmRemixMatchSaveRun();
++
++        do
++#endif
++        {
++            sc1PGameStartScene();
++            SC1P_PORT_RESET_BAIL();
++        }
++#if defined(PORT) && defined(REGION_REMIX)
++        while (gmRemixMatchConsumeReset() != FALSE);
++#endif
+ 
+         if (gSCManagerSceneData.is_reset != FALSE)
+         {
 diff --git a/src/sc/sc1pmode/sc1premix1p.c b/src/sc/sc1pmode/sc1premix1p.c
 index 8e35ff0..d44c539 100644
 --- a/src/sc/sc1pmode/sc1premix1p.c
@@ -11029,6 +12033,91 @@ index 85ea95a..7fc7102 100644
  
  /** Random Remix polygon, repeats allowed (polygon_selection_match). */
  extern s32 sc1PRemix1PPolygonKind(void);
+diff --git a/src/sc/sc1pmode/sc1premixallstar.c b/src/sc/sc1pmode/sc1premixallstar.c
+index 78d9612..e0fe537 100644
+--- a/src/sc/sc1pmode/sc1premixallstar.c
++++ b/src/sc/sc1pmode/sc1premixallstar.c
+@@ -48,6 +48,8 @@ static const f32 dSC1PRemixAllstarHeartX[SC1PREMIX_ALLSTAR_HEARTS] = { -1200.0F,
+ static SC1PGameStage sSC1PRemixAllstarStages[SC1PREMIX_1P_STAGE_COUNT];
+ static SC1PGameComputer sSC1PRemixAllstarComputers[SC1PREMIX_1P_STAGE_COUNT];
+ 
++static void sc1PRemixAllstarHoldPartner(void);
++
+ static int sc1PRemixAllstarRandom(int range)
+ {
+     return (int)syUtilsRandIntRange(range);
+@@ -207,6 +209,8 @@ void sc1PRemixAllstarUpdate(void)
+     {
+         return;
+     }
++    sc1PRemixAllstarHoldPartner();
++
+     player_gobj = gSCManagerBattleState->players[gSCManagerSceneData.player].fighter_gobj;
+ 
+     if (player_gobj == NULL)
+@@ -274,6 +278,47 @@ void sc1PRemixAllstarOnContinue(void)
+     sSC1PRemixAllstarIsLimbo = FALSE;
+ }
+ 
++static struct SC1PRemixAllstarState
++{
++    s32 percent;
++    s32 hearts;
++    sb32 is_limbo;
++
++} sSC1PRemixAllstarSaved;
++
++void sc1PRemixAllstarSaveState(void)
++{
++    sSC1PRemixAllstarSaved.percent = sSC1PRemixAllstarPercent;
++    sSC1PRemixAllstarSaved.hearts = sSC1PRemixAllstarHearts;
++    sSC1PRemixAllstarSaved.is_limbo = sSC1PRemixAllstarIsLimbo;
++}
++
++void sc1PRemixAllstarRestoreState(void)
++{
++    sSC1PRemixAllstarPercent = sSC1PRemixAllstarSaved.percent;
++    sSC1PRemixAllstarHearts = sSC1PRemixAllstarSaved.hearts;
++    sSC1PRemixAllstarIsLimbo = sSC1PRemixAllstarSaved.is_limbo;
++    sSC1PRemixAllstarIsLeaving = FALSE;
++}
++
++/* A CPU partner waits in the Rest Area where it stands: it walked off with the hearts meant for the player. */
++static void sc1PRemixAllstarHoldPartner(void)
++{
++    GObj *partner_gobj;
++
++    if ((sc1PManagerIsCoopActive() == FALSE) || (gSCManagerBattleState->players[gSCManagerSceneData.player].pkind != nFTPlayerKindMan) ||
++        (gSCManagerBattleState->players[gSCManagerSceneData.coop_player2].pkind != nFTPlayerKindCom))
++    {
++        return;
++    }
++    partner_gobj = gSCManagerBattleState->players[gSCManagerSceneData.coop_player2].fighter_gobj;
++
++    if (partner_gobj != NULL)
++    {
++        ftParamLockPlayerControl(partner_gobj);
++    }
++}
++
+ sb32 sc1PRemixAllstarIsRestArea(void)
+ {
+     if (sc1PRemixAllstarIsActive() == FALSE)
+diff --git a/src/sc/sc1pmode/sc1premixallstar.h b/src/sc/sc1pmode/sc1premixallstar.h
+index 50e8201..61279ea 100644
+--- a/src/sc/sc1pmode/sc1premixallstar.h
++++ b/src/sc/sc1pmode/sc1premixallstar.h
+@@ -90,6 +90,10 @@ extern void sc1PRemixAllstarOnPlayerKo(void);
+  */
+ extern void sc1PRemixAllstarOnPlayerEliminated(void);
+ 
++/** Keeps the percent, the hearts and the exit of the run before a stage, and brings them back when the stage is reset. */
++extern void sc1PRemixAllstarSaveState(void);
++extern void sc1PRemixAllstarRestoreState(void);
++
+ /** The human continued after losing: the kept percent is zero and the limbo is over (clear_percent_continue). */
+ extern void sc1PRemixAllstarOnContinue(void);
+ 
 diff --git a/src/sc/sc1pmode/sc1premixenemy.c b/src/sc/sc1pmode/sc1premixenemy.c
 index d058c5f..0982bd7 100644
 --- a/src/sc/sc1pmode/sc1premixenemy.c
@@ -11076,6 +12165,30 @@ index 385da21..ab2f247 100644
      {
          return 1;
      }
+diff --git a/src/sc/sc1pmode/sc1premixhighscores.c b/src/sc/sc1pmode/sc1premixhighscores.c
+index 2e9ceb4..73e3532 100644
+--- a/src/sc/sc1pmode/sc1premixhighscores.c
++++ b/src/sc/sc1pmode/sc1premixhighscores.c
+@@ -8,6 +8,8 @@
+ #include "sc/sc1pmode/sc1premixhighscores.h"
+ #include "sc/sc1pmode/sc1premixhighscoresrules.h"
+ 
++extern int port_enhancement_keep_high_scores(void);
++
+ static sb32 sSC1PRemixHighScoresIsEnabled = TRUE;
+ 
+ void sc1PRemixHighScoresSetEnabled(sb32 is_enabled)
+@@ -22,6 +24,10 @@ sb32 sc1PRemixHighScoresIsEnabled(void)
+ 
+ sb32 sc1PRemixHighScoresCanSaveRecord(void)
+ {
++    if (port_enhancement_keep_high_scores() != 0)
++    {
++        return sSC1PRemixHighScoresIsEnabled;
++    }
+     return (sc1PRemixHighScoresAllowSave(sSC1PRemixHighScoresIsEnabled, sc1PRemixEnemyPortGet()) != 0) ? TRUE : FALSE;
+ }
+ 
 diff --git a/src/sc/sc1pmode/sc1premixintro.c b/src/sc/sc1pmode/sc1premixintro.c
 index 3506d7d..2b0553b 100644
 --- a/src/sc/sc1pmode/sc1premixintro.c
@@ -11591,7 +12704,7 @@ index 29f812c..ea0bb9b 100644
  #endif
  #endif
 diff --git a/src/sc/scmanager.c b/src/sc/scmanager.c
-index b66ffd0..e1692b1 100644
+index b66ffd0..d7cf810 100644
 --- a/src/sc/scmanager.c
 +++ b/src/sc/scmanager.c
 @@ -986,6 +986,8 @@ void scManagerRunLoop(sb32 arg)
@@ -11622,6 +12735,49 @@ index b66ffd0..e1692b1 100644
  
  				if (time_limit >= 0)
  				{
+@@ -2113,6 +2127,7 @@ void scManagerRunPrintGObjStatus(void)
+  * stores that taskman/scmanager consume at the next frame boundary. */
+ static ub32 sPortResetPending = FALSE;
+ static s32 sPortResetTarget = nSCKindOpeningRoom;
++static s32 sPortResetPrev = nSCKindOpeningRoom;
+ 
+ /* Ends the current scene at the frame boundary and enters `scene` (prev == curr == scene), the way a reset does. */
+ void portSCManagerRequestScene(s32 scene)
+@@ -2120,6 +2135,7 @@ void portSCManagerRequestScene(s32 scene)
+ 	extern void func_800266A0_272A0(void); /* audio wind-down used by every scene exit */
+ 
+ 	sPortResetTarget = scene;
++	sPortResetPrev = scene;
+ 	sPortResetPending = TRUE;
+ 
+ 	/* Speak the game's native match-abort language: is_reset is what the
+@@ -2140,6 +2156,17 @@ void portSCManagerRequestScene(s32 scene)
+ 	syTaskmanSetLoadScene();
+ }
+ 
++/* Runs the current scene again from its start. The previous scene stays the same: a bonus stage reads it to know its menu. */
++void portSCManagerRequestReplay(void)
++{
++	s32 prev = gSCManagerSceneData.scene_prev;
++
++	portSCManagerRequestScene(gSCManagerSceneData.scene_curr);
++
++	sPortResetPrev = prev;
++	gSCManagerSceneData.scene_prev = prev;
++}
++
+ void portSCManagerRequestReset(void)
+ {
+ 	extern int port_enhancement_boot_to_vs_css(void);
+@@ -2158,7 +2185,7 @@ sb32 portSCManagerConsumeReset(void)
+ 	}
+ 	sPortResetPending = FALSE;
+ 
+-	gSCManagerSceneData.scene_prev = sPortResetTarget;
++	gSCManagerSceneData.scene_prev = sPortResetPrev;
+ 	gSCManagerSceneData.scene_curr = sPortResetTarget;
+ 
+ 	return TRUE;
 diff --git a/src/sc/scsubsys/scsubsysfighter.c b/src/sc/scsubsys/scsubsysfighter.c
 index de657f3..6ef1ed8 100644
 --- a/src/sc/scsubsys/scsubsysfighter.c

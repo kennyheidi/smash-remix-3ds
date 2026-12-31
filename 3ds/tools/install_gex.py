@@ -23,6 +23,7 @@ from work_paths import WORKSPACE, material
 
 ASSETS = tifa.ASSETS
 VOICES = material('gex_voices', 'gex/voices')
+THEME = material('gex_theme', 'gex/music/victory.wav')
 GEX, CAPTAIN, FOX = 0x52, 0x07, 0x01
 MAIN, MODEL, SHIELD_POSES, MOVES, FOX_MOVES = 0xEC, 0x14C, 0x14E, 235, 208
 ATTR = 0x488
@@ -261,7 +262,7 @@ def own_scripts():
               *at(19), *clear, *at(32), *lag(0), 0),
         186: (*lag(16), *club(8, 0, 13, 361, 100, 10, 240, 2, clean=False), *at(12), *swipe(8, 361, 100, 0, 220), *at(18), *clear, *at(26), *lag(0), 0),
         187: (*lag(14), *club(6, 16, 12, 80, 105, 22, 240), *at(26), *lag(0), 0),
-        188: (*lag(24), *whip(5, 60, 9, 290, 60, 25, 260), *lag(0), 0),
+        188: (*lag(24), *whip(5, 60, 9, 290, 60, 25, 260, cry=None), *lag(0), 0)      # the game says his line, once: ftRemixGexAttackAirLwUpdate,
     }
     spin = (*at(6), *voice('usp'), *big)
     for frame in (6, 13, 20, 27):
@@ -643,6 +644,9 @@ def write_voices():
         words += [first, len(c)]
         first += len(c)
     (ASSETS / 'audio' / 'gex_voices.bin').write_bytes(struct.pack(f'<{len(words)}I', *words) + b''.join(c.tobytes() for c in clips))
+    # His victory music: the short song of the disc's bonus channel (gex/tools/music.py: render 063 3).
+    theme = tifa.clip(THEME)
+    (ASSETS / 'audio' / 'gex_theme.bin').write_bytes(struct.pack('<3I', 1, 0, len(theme)) + theme.tobytes())
 
 
 def main():

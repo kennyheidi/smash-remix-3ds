@@ -183,7 +183,7 @@ static const char* playerName(const NativeBottomPlayer* p){
     return skin?skin->winner_name:fighterName(p->character);
 }
 static unsigned playerPortrait(const NativeBottomPlayer* p){
-    return remixSkin((int)p->character,(int)p->costume)?(p->costume==1?BART_SKIN_GEX:BART_SKIN_MICROSOFT):portraitId(p->character);
+    return remixSkin((int)p->character,(int)p->costume)?(p->costume==1?BART_SKIN_GOOGLE:BART_SKIN_MICROSOFT):portraitId(p->character);
 }
 static void card(int x,int y,int w,int h,const NativeBottomPlayer* p,unsigned slot,unsigned page,unsigned training){
     unsigned active=p->kind<2,pid=playerPortrait(p),sid=stockId(p->character),valid=pid<BART_COUNT;

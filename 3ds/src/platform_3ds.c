@@ -18,6 +18,7 @@
 #include "native_render_thread.h"
 #include "native_data.h"
 #include "rom_patch.h"
+#include "update_3ds.h"
 #include "native_old3ds.h"
 
 extern void ssb_game_init(void),ssb_game_tick(void);
@@ -458,6 +459,7 @@ int main(void) {
     Result rc=romfsInit();
     mkdir("sdmc:/3ds",0777);mkdir(SSB_DATA_DIR,0777);
     osSetSpeedupEnable(true);
+    if(updateRun()){gfxExit();return 0;}         /* its new version starts instead */
     if(romSetupRun(SSB_DATA_DIR "/data")){romfsExit();gfxExit();return 0;}
     nativeDisplayLoad();
     nativeControlsLoad();

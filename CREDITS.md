@@ -26,8 +26,15 @@ This port stands on other people's work. Thank you to all of them. None of them 
 | Tifa | model from *Final Fantasy VII Ever Crisis*, voice from *Final Fantasy VII Remake*; moves made for this port | Square Enix |
 | Gex, Channel Surfing | *Gex 3: Deep Cover Gecko*; moves made for this port | Crystal Dynamics and the current rights holders |
 | IKEA stage | Photo ["Ikea Logan store"](https://commons.wikimedia.org/wiki/File:Ikea_Logan_store.jpg), cropped, faded and made smaller, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/); model made for this port | Kgbo (photo); IKEA is a trademark of Inter IKEA Systems B.V., who are not involved |
+| KMART stage | Photo ["Abandoned Kmart in Pueblo, CO"](https://commons.wikimedia.org/wiki/File:Abandoned_Kmart_in_Pueblo,_CO.jpg), cropped, lightened and made smaller, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); model made for this port | Quintin Soloviev (photo); Kmart is a trademark of its owner, who is not involved |
 | Brian | [adv1100's Quest 64 Brian for Smash Remix](https://github.com/adv1100/Brian-Quest64-Smash-Remix) | Imagineer |
 | Shantae | a fan's Melee mod and a fan's N64-style model; the files name no author | WayForward |
 | Gilbert | voice and skins by Gilbert himself; blocky figure after Minecraft's | Mojang |
+
+## Direction and testing
+
+- Lead prompter/Ideas Person: Izzi/KennyHeidi
+- Tester/Redditor: Justinbug
+- Funder of project: LinkTheQuagMaster
 
 If your work is here without your name, or you want it removed, please open an issue.

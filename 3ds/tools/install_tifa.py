@@ -695,7 +695,7 @@ def write_voices():
 
 def register_files(first, count, folder='reloc_tifa'):
     RELOC_H.write_text(re.sub(r'(#define RELOC_FILE_COUNT) \d+', rf'\1 {first + count}', RELOC_H.read_text()))
-    order = ['reloc_tifa', 'reloc_gex', 'reloc_channels', 'reloc_brian', 'reloc_shantae', 'reloc_ikea']       # as they are installed
+    order = ['reloc_tifa', 'reloc_gex', 'reloc_channels', 'reloc_brian', 'reloc_shantae', 'reloc_ikea', 'reloc_kmart']       # as they are installed
     later = order[order.index(folder):]
     lines = [line for line in RELOC_CPP.read_text().splitlines() if not any(f'{name}/' in line for name in later)]
     while lines[-1].strip() in ('};', ''):

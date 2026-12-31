@@ -9,6 +9,8 @@
 #include "remix/remix_modes.h"
 #include "remix/remix_cvar_save.h"
 #include "remix/remix_symbols.h"
+#include "remix/remix_port_version.h"
+#include "update_3ds.h"
 #include "enhancements/enhancements.h"
 extern "C" {
 #include "native_controls.h"
@@ -26,6 +28,8 @@ extern "C" {
 
 extern "C" {
 void scRemixScreensOpen(int32_t screen, int32_t galleryPage);
+int32_t gmRemixMatchResetRequest(void);
+int32_t gmRemixMatchKoAllRequest(void);
 int nativePortMenuTextInput(char *out, unsigned capacity, const char *initial);
 }
 
@@ -53,6 +57,11 @@ enum Action {
     ACT_CLASSIC_COOP,
     ACT_COOP_FF,
     ACT_P1_CPU,
+    ACT_KEEP_SCORES,
+    ACT_MATCH_RESET,
+    ACT_KO_ALL,
+    ACT_UPDATE_AUTO,
+    ACT_UPDATE_NOW,
 };
 
 struct RowDef {
@@ -285,6 +294,9 @@ void BuildPages() {
     {
         PageDef page;
         page.name = "3DS Settings";
+        AddHeader(page, "Match");
+        AddButton(page, "Reset the match", ACT_MATCH_RESET);
+        AddButton(page, "Cheat: KO everyone", ACT_KO_ALL);
         AddHeader(page, "Controls");
         AddAdjustable(page, PORT_MENU_ROW_BOOL, "Tap Jump", ACT_TAP_JUMP);
         AddAdjustable(page, PORT_MENU_ROW_COMBO, "C-Stick", ACT_CSTICK);
@@ -294,6 +306,10 @@ void BuildPages() {
         AddAdjustable(page, PORT_MENU_ROW_BOOL, "1P Game Co-op", ACT_CLASSIC_COOP);
         AddAdjustable(page, PORT_MENU_ROW_BOOL, "Co-op Friendly Fire", ACT_COOP_FF);
         AddAdjustable(page, PORT_MENU_ROW_BOOL, "P1 is CPU", ACT_P1_CPU);
+        AddAdjustable(page, PORT_MENU_ROW_BOOL, "Keep High Scores On", ACT_KEEP_SCORES);
+        AddHeader(page, "Updates");
+        AddAdjustable(page, PORT_MENU_ROW_BOOL, "Look for updates", ACT_UPDATE_AUTO);
+        AddAdjustable(page, PORT_MENU_ROW_BOOL, "Look at next start", ACT_UPDATE_NOW);
         AddText(page, "Options are saved to the SD card.");
         sPages.push_back(std::move(page));
     }
@@ -346,15 +362,21 @@ void BuildPages() {
         section("Tifa and Cloud", { "Final Fantasy VII, voices, models: Square Enix" });
         section("Gex and Channel Surfing", { "Gex 3: Crystal Dynamics" });
         section("IKEA stage", { "Photo: Kgbo, Wikimedia Commons, CC BY-SA 4.0", "IKEA: Inter IKEA Systems. Not involved here" });
+        section("KMART stage", { "Photo: Quintin Soloviev, Wikimedia", "Commons, CC BY 4.0", "Kmart is its owner's. Not involved here" });
         section("Gilbert", { "Idea, voice and skins: Gilbert himself", "Minecraft-style figure: Mojang" });
-        section("Direction and testing", { "The maker of this version and the testers" });
+        section("Direction and testing", {
+            "Lead prompter/Ideas Person: Izzi/KennyHeidi",
+            "Tester/Redditor: Justinbug",
+            "Funder of project: LinkTheQuagMaster",
+        });
         sPages.push_back(std::move(page));
     }
 
     {
         PageDef page;
         page.name = "About";
-        AddHeader(page, "BattleShip Remix");
+        AddHeader(page, "Smash Remix for Nintendo 3DS");
+        AddText(page, "Port version " REMIX_PORT_VERSION);
         AddText(page, "Smash Remix 2.0.1 native C port");
         AddText(page, "Bottom-screen menu for Nintendo 3DS");
         AddText(page, "Based on BattleShip by the Smash 64 decomp");
@@ -567,6 +589,19 @@ void FillRow(int page, int row, PortMenuRowInfo *info) {
             info->current = CVarGetInteger(ssb64::enhancements::ClassicCoopFriendlyFireCVarName(), 0);
             CopyText(info->value, info->current ? "On" : "Off");
             break;
+        case ACT_UPDATE_AUTO:
+        case ACT_UPDATE_NOW:
+            info->min = 0;
+            info->max = 1;
+            info->current = (def.action == ACT_UPDATE_AUTO) ? updateIsAutomatic() : updateIsAsked();
+            CopyText(info->value, (def.action == ACT_UPDATE_AUTO) ? (info->current ? "Daily" : "Off") : (info->current ? "Yes" : "No"));
+            break;
+        case ACT_KEEP_SCORES:
+            info->min = 0;
+            info->max = 1;
+            info->current = CVarGetInteger(ssb64::enhancements::KeepHighScoresCVarName(), 0);
+            CopyText(info->value, info->current ? "On" : "Off");
+            break;
         case ACT_P1_CPU:
             info->min = 0;
             info->max = 1;
@@ -671,6 +706,18 @@ void AdjustRow(int page, int row, int raw) {
             remix_cvar_set_saved(ssb64::enhancements::ClassicCoopFriendlyFireCVarName(), info.current ? 0 : 1);
             break;
         }
+        case ACT_UPDATE_AUTO:
+            updateSetAutomatic(!updateIsAutomatic());
+            break;
+        case ACT_UPDATE_NOW:
+            updateAsk(!updateIsAsked());
+            break;
+        case ACT_KEEP_SCORES: {
+            PortMenuRowInfo info;
+            FillRow(page, row, &info);
+            remix_cvar_set_saved(ssb64::enhancements::KeepHighScoresCVarName(), info.current ? 0 : 1);
+            break;
+        }
         case ACT_P1_CPU: {
             PortMenuRowInfo info;
             FillRow(page, row, &info);
@@ -745,6 +792,10 @@ extern "C" int portMenuRowActivate(int page, int row) {
             scRemixScreensOpen(static_cast<int32_t>(def.a),
                                (def.a == 4) ? IntClamp(CVarGetInteger("gRemix.GalleryPage", 0), 0, 39) : 0);
             return 1;
+        case ACT_MATCH_RESET:
+            return gmRemixMatchResetRequest() ? 1 : 0;
+        case ACT_KO_ALL:
+            return gmRemixMatchKoAllRequest() ? 1 : 0;
         case ACT_PANEL_RESET:
             remix_panel_reset();
             return 0;
@@ -823,6 +874,11 @@ extern "C" const char *portMenuRowTip(int page, int row) {
         case ACT_COOP_FF:
             tip = "Lets the two 1P Game Co-op players hit each other. Applies from the next stage.";
             break;
+        case ACT_MATCH_RESET: tip = "Starts the running match or stage again, for when it got stuck."; break;
+        case ACT_KO_ALL: tip = "Every fighter on screen loses one stock at once, in any mode. The run sets no high score then."; break;
+        case ACT_UPDATE_AUTO: tip = "Asks this project's page once a day, before the game starts and only with Wi-Fi. Nothing installs by itself."; break;
+        case ACT_UPDATE_NOW: tip = "Closes nothing now: the next start of the game looks for a new version."; break;
+        case ACT_KEEP_SCORES: tip = "1P records are saved even with options that show High Scores Disabled."; break;
         case ACT_P1_CPU:
             tip = "Player 1 starts as a CPU in VS, Classic, Training, and Bonus.";
             break;

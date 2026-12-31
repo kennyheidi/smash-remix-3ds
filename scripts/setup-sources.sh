@@ -36,4 +36,5 @@ git -C "$R/3ds/vendor/BattleShip" submodule update --init --depth 1 decomp libul
     sed "s#@WORKSPACE@#$W#g; s#@REPOSITORY@#$R#g" "$R/workspace/$f" > "$W/$f"
 done
 mkdir -p "$W/ikea" && cp -n "$R/workspace/ikea/"* "$W/ikea/"         # the photo behind the IKEA stage
+mkdir -p "$W/kmart" && cp -n "$R/workspace/kmart/"* "$W/kmart/"      # and the one behind the KMART stage
 echo "Ready. Next: 3ds/build-config.json, see docs/BUILD-REMIX.md"

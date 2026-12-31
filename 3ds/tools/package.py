@@ -21,7 +21,14 @@ PROFILES={
     'cooptest':dict(name='Smash Remix Co-op Test',process='SRemixC',unique=0xFF64C,product='CTR-P-SRMC',stem='smashremix-coop'),
     'empty':dict(name='Smash Remix SD Test',process='SRemixE',unique=0xFF64E,product='CTR-P-SRME',stem='smashremix-empty'),
 }
-TITLE_VERSION=10
+def port_version():
+    """The port's version, written once in the shared source; a CIA stores it as major.minor.micro in one number."""
+    import re
+    from build import DECOMP
+    text=(DECOMP.parent/'port/remix/remix_port_version.h').read_text()
+    return re.search(r'REMIX_PORT_VERSION "(\d+)\.(\d+)\.(\d+)"',text).groups()
+MAJOR,MINOR,MICRO=map(int,port_version())
+TITLE_VERSION=MAJOR<<10|MINOR<<4|MICRO
 MEMORY_MB=178
 def title_id(profile):return 0x0004000000000000|(PROFILES[profile]['unique']<<8)
 
@@ -37,7 +44,8 @@ def main():
     if args.profile=='empty':       # no data at all: everything is read from the SD card (src/rom_setup.c)
         romfs=OUT/'romfs-empty';romfs.mkdir(exist_ok=True)
         (romfs/'empty.txt').write_text('ROM and rom.patch: sdmc:/3ds/remix/\n')
-        assert [p.name for p in romfs.iterdir()]==['empty.txt']
+        (romfs/'update.kind').write_text('empty\n')      # what the updater may install over this: src/update_3ds.c
+        assert sorted(p.name for p in romfs.iterdir())==['empty.txt','update.kind']
     elif args.ask_rom:
         romfs=OUT/'romfs-ask';romfs.mkdir(exist_ok=True)
         ready=ROOT/'assets/rom.patch'   # from tools/unpack_rom_patch.py
@@ -54,7 +62,7 @@ def main():
         audio=dst/'silent.wav'
     bt=tool('bannertool')
     makerom=tool('makerom')
-    run(bt,'makesmdh','-s',profile['name'] if args.variant=='release' else 'Smash Remix development','-l','Test build for original Nintendo 3DS and 2DS' if old else 'Native New Nintendo 3DS port with stereoscopic 3D',
+    run(bt,'makesmdh','-s',profile['name'] if args.variant=='release' else 'Smash Remix development','-l',f'v{MAJOR}.{MINOR}.{MICRO} - '+('Test build for original Nintendo 3DS and 2DS' if old else 'Native New Nintendo 3DS port with stereoscopic 3D'),
         '-p','Decompilation and port contributors','-i',dst/'icon.png','-o',dst/'icon.smdh',
         '-r','regionfree','-f','visible,allow3d,recordusage' if old else 'visible,allow3d,new3ds,recordusage')
     run(bt,'makebanner','-i',dst/'banner.png','-a',audio,'-o',dst/'banner.bin')

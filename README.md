@@ -23,7 +23,8 @@ Data, saves and settings are in `/3ds/smashremix/`.
 ## What is added
 
 - **Fighters:** Pichu, Young Zelda, Cloud, Tifa, Gex, Brian (Quest 64), Shantae and Gilbert.
-- **Stages:** Channel Surfing, after Gex 3's TV worlds, and a floating IKEA.
+- **Stages:** Channel Surfing, after Gex 3's TV worlds, a floating IKEA, and KMART with shopping-cart platforms.
+- **What changed:** [CHANGELOG.md](CHANGELOG.md). From 1.0.1 on, the 3DS and Android versions can look for updates themselves: [docs/UPDATES.md](docs/UPDATES.md).
 - **3DS:** stereoscopic 3D with the percentages, stocks and series logos in front of the stage; Remix options, player panel and training menu on the touch screen; optional widescreen view; C-stick for smash attacks, tilts or jumping; tap jump on or off.
 - **1P Game co-op** with a CPU partner.
 - **Old 3DS / 2DS:** an experimental build of its own. It lags and is not fast.
@@ -32,7 +33,7 @@ There is no wireless or online play.
 
 ## Building
 
-Use the [build page](https://kennyheidi.github.io/smash-remix-3ds/) or see [docs/BUILD-REMIX.md](docs/BUILD-REMIX.md). You need your ROM; the build script downloads [`rom.patch`](https://github.com/kennyheidi/smash-remix-3ds/releases/download/v1.0/rom.patch), the data of the added fighters and stages, by itself.
+Use the [build page](https://kennyheidi.github.io/smash-remix-3ds/) or see [docs/BUILD-REMIX.md](docs/BUILD-REMIX.md). You need your ROM; the build script downloads [`rom.patch`](https://github.com/kennyheidi/smash-remix-3ds/releases/download/v1.0.1/rom.patch), the data of the added fighters and stages, by itself.
 
 ## NOTICE
 
