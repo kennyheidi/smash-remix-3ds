@@ -2,6 +2,8 @@
 
 An unofficial, free fan port of **[Smash Remix](https://github.com/JSsixtyfour/smashremix) 2.0.1**, the Super Smash Bros. (N64) mod, to homebrewed Nintendo 3DS systems. It runs natively, with stereoscopic 3D and a touch-screen menu, and adds eight fighters and two stages. The release page has a [video](../../releases).
 
+DISCORD  https://discord.gg/NStJspR3Qg
+
 It builds on [2gifts' Smash 64 port for the New 3DS](https://github.com/2gifts/smash64-3ds), whose history this repository keeps, and on [lucasliet's BattleShip Remix](https://github.com/lucasliet/BattleShip-remix). See [CREDITS.md](CREDITS.md).
 
 > **AI disclaimer:** much of the code, moves, animations and model conversion added here was made with the help of AI (Claude by Anthropic), directed and play-tested by a person. The people and teams credited did not make or approve this version. Please do not send them bug reports about it.
