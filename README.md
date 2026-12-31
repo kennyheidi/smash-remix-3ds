@@ -32,7 +32,7 @@ There is no wireless or online play.
 
 ## Building
 
-Use the [build page](https://kennyheidi.github.io/smash-remix-3ds/) or see [docs/BUILD-REMIX.md](docs/BUILD-REMIX.md). Both need your ROM and [`rom.patch`](https://github.com/kennyheidi/smash-remix-3ds/releases/download/v1.0/rom.patch), the data of the added fighters and stages.
+Use the [build page](https://kennyheidi.github.io/smash-remix-3ds/) or see [docs/BUILD-REMIX.md](docs/BUILD-REMIX.md). You need your ROM; the build script downloads [`rom.patch`](https://github.com/kennyheidi/smash-remix-3ds/releases/download/v1.0/rom.patch), the data of the added fighters and stages, by itself.
 
 ## NOTICE
 

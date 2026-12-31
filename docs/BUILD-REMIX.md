@@ -7,10 +7,10 @@
 The [build page](https://kennyheidi.github.io/smash-remix-3ds/) checks your files and writes the command for you. With Git and Podman or Docker installed:
 
 ```bash
-scripts/build-in-container.sh /path/to/smashremix-2.0.1.z64 /path/to/rom.patch new
+scripts/build-in-container.sh /path/to/smashremix-2.0.1.z64 download new
 ```
 
-`new`, `old`, `both`, or `empty` (a CIA without any data, which reads the ROM and `rom.patch` from `/3ds/remix/` on the SD card). Tested on Linux with Podman. The rest of this page does the same by hand.
+`download` fetches `rom.patch` from the release and checks it; a path to your own copy works too. Then `new`, `old`, `both`, or `empty` (a CIA without any data, which reads the ROM and `rom.patch` from `/3ds/remix/` on the SD card). Tested on Linux with Podman. The rest of this page does the same by hand.
 
 Built on 64-bit Linux. You need Python 3.10+ with `3ds/requirements.txt`, a C compiler, Git, the tools listed in [BUILD-3DS.md](BUILD-3DS.md) (devkitARM with libctru and citro3d, LLVM, picasso, 3dsxtool, bannertool, makerom) and your own Smash Remix 2.0.1 ROM.
 
