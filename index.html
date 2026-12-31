@@ -25,6 +25,7 @@ header .more{display:inline-flex;align-items:center;min-height:44px}
 fieldset{border:0;padding:0;margin:0 0 20px}legend{font-weight:750;padding:0;margin-bottom:6px}
 .pick{display:flex;flex-wrap:wrap;gap:8px}.pick label{display:flex;align-items:center;gap:8px;min-height:44px;padding:6px 14px;background:var(--soft);cursor:pointer}
 .pick label:has(:checked){background:var(--red);color:#fff}.pick input{accent-color:var(--gold)}
+.who label:has(:checked){background:var(--soft);color:inherit}.who label:not(:has(:checked)){text-decoration:line-through;opacity:.62}.who input{accent-color:var(--red)}
 input[type=text]{width:100%;min-height:44px;font:inherit;padding:6px 12px;border:1px solid var(--line);background:var(--bg);color:inherit}
 :focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 pre{background:#1a1110;color:#fff6ea;padding:18px;margin:0;overflow-x:auto;font:14px/1.6 ui-monospace,Consolas,monospace}
@@ -59,6 +60,21 @@ code{overflow-wrap:anywhere}footer{background:#1a1110;color:#f7efec}
 <div><label class="drop" id="romdrop"><b>Smash Remix 2.0.1 ROM</b>.z64, .n64 or .v64, 65,536,000 bytes. Drop it here or choose it.<br><input type="file" id="rom" accept=".z64,.n64,.v64"></label><div class="say" id="romsay" role="status">No ROM checked yet.</div></div>
 <div><div class="have"><b>rom.patch is taken care of</b>The data of the added fighters and stages, 10 MB. The build command downloads it for you, so there is nothing to do.<br><a class="get" href="https://github.com/kennyheidi/smash-remix-3ds/releases/download/v1.0.2/rom.patch">Download rom.patch</a></div><p class="small">You only need the button if you want the file itself, for example for the empty CIA.</p></div>
 </div></div></section>
+
+<section class="band" id="fighters"><div class="in">
+<h2>Choose your fighters</h2>
+<p>Untick whoever you do not want. They are gone from the select screens, Random, the demos, Remix 1P and All-Star. <b id="count" role="status"></b> <button id="everybody" type="button">Bring everybody back</button></p>
+<fieldset><legend>Added by this port</legend><div class="pick who">
+<label><input type="checkbox" name="who" value="pichu" checked>Pichu</label><label><input type="checkbox" name="who" value="young-zelda" checked>Young Zelda</label><label><input type="checkbox" name="who" value="gilbert" checked>Gilbert</label><label><input type="checkbox" name="who" value="cloud" checked>Cloud</label><label><input type="checkbox" name="who" value="tifa" checked>Tifa</label><label><input type="checkbox" name="who" value="gex" checked>Gex</label><label><input type="checkbox" name="who" value="brian" checked>Brian</label><label><input type="checkbox" name="who" value="shantae" checked>Shantae</label>
+</div></fieldset>
+<fieldset><legend>The original twelve</legend><div class="pick who">
+<label><input type="checkbox" name="who" value="mario" checked>Mario</label><label><input type="checkbox" name="who" value="donkey-kong" checked>Donkey Kong</label><label><input type="checkbox" name="who" value="link" checked>Link</label><label><input type="checkbox" name="who" value="samus" checked>Samus</label><label><input type="checkbox" name="who" value="yoshi" checked>Yoshi</label><label><input type="checkbox" name="who" value="kirby" checked>Kirby</label><label><input type="checkbox" name="who" value="fox" checked>Fox</label><label><input type="checkbox" name="who" value="pikachu" checked>Pikachu</label><label><input type="checkbox" name="who" value="luigi" checked>Luigi</label><label><input type="checkbox" name="who" value="captain-falcon" checked>Captain Falcon</label><label><input type="checkbox" name="who" value="ness" checked>Ness</label><label><input type="checkbox" name="who" value="jigglypuff" checked>Jigglypuff</label>
+</div></fieldset>
+<fieldset><legend>Smash Remix</legend><div class="pick who">
+<label><input type="checkbox" name="who" value="marina" checked>Marina</label><label><input type="checkbox" name="who" value="dr-mario" checked>Dr. Mario</label><label><input type="checkbox" name="who" value="ganondorf" checked>Ganondorf</label><label><input type="checkbox" name="who" value="sonic" checked>Sonic</label><label><input type="checkbox" name="who" value="dedede" checked>King Dedede</label><label><input type="checkbox" name="who" value="young-link" checked>Young Link</label><label><input type="checkbox" name="who" value="falco" checked>Falco</label><label><input type="checkbox" name="who" value="sheik" checked>Sheik</label><label><input type="checkbox" name="who" value="goemon" checked>Goemon</label><label><input type="checkbox" name="who" value="crash" checked>Crash</label><label><input type="checkbox" name="who" value="wario" checked>Wario</label><label><input type="checkbox" name="who" value="peach" checked>Peach</label><label><input type="checkbox" name="who" value="bowser" checked>Bowser</label><label><input type="checkbox" name="who" value="wolf" checked>Wolf</label><label><input type="checkbox" name="who" value="conker" checked>Conker</label><label><input type="checkbox" name="who" value="mewtwo" checked>Mewtwo</label><label><input type="checkbox" name="who" value="marth" checked>Marth</label><label><input type="checkbox" name="who" value="banjo" checked>Banjo</label><label><input type="checkbox" name="who" value="dark-samus" checked>Dark Samus</label><label><input type="checkbox" name="who" value="lucas" checked>Lucas</label><label><input type="checkbox" name="who" value="peppy" checked>Peppy</label><label><input type="checkbox" name="who" value="slippy" checked>Slippy</label><label><input type="checkbox" name="who" value="roy" checked>Roy</label><label><input type="checkbox" name="who" value="dr-luigi" checked>Dr. Luigi</label><label><input type="checkbox" name="who" value="lanky-kong" checked>Lanky Kong</label><label><input type="checkbox" name="who" value="dragon-king" checked>Dragon King</label><label><input type="checkbox" name="who" value="ebisumaru" checked>Ebisumaru</label><label><input type="checkbox" name="who" value="mad-piano" checked>Mad Piano</label>
+</div></fieldset>
+<p class="small">Fixed line-ups stay as they are: the classic 1P Game, bosses, the Kirby team, the “how to play” film, the 12 Character Battle presets and the Characters screen. The game does not get smaller, because fighters share data.</p>
+</div></section>
 
 <section class="band soft"><div class="in two">
 <div><h2>Choose your build</h2>
@@ -121,15 +137,19 @@ const quote=s=>"'"+s.replace(/'/g,"'\\''")+"'";
 function path(name){const d=($('folder').value.trim()||'.').replace(/\/+$/,'');return d==='~'?'~/'+quote(name):d.startsWith('~/')?'~/'+quote(d.slice(2)+'/'+name):quote(d+'/'+name)}
 const value=n=>document.querySelector(`input[name=${n}]:checked`).value;
 const ABOUT={new:'The main version. It asks for your ROM on its first start and builds its data from it.',old:'A separate, experimental version. It lags and is not fast.',both:'One CIA for each kind of console.',empty:'For testing: only the program is inside. It reads the ROM and rom.patch from the SD card.'};
-const command=()=>`git clone https://github.com/kennyheidi/smash-remix-3ds.git\ncd smash-remix-3ds\nscripts/build-in-container.sh \\\n  ${path(romName)} \\\n  download ${value('what')}`;
+const who=[...document.querySelectorAll('input[name=who]')],FEWEST=4,GRID=['marina','dr-mario','luigi','mario','donkey-kong','link','samus','captain-falcon','ganondorf','sonic','dedede','young-link','ness','yoshi','kirby','fox','pikachu','jigglypuff','falco','sheik','goemon','crash','wario','peach','bowser','wolf','conker','mewtwo','marth','banjo'];
+const out=()=>who.filter(w=>!w.checked).map(w=>w.value);
+const enough=()=>who.length-out().length>=FEWEST&&who.some(w=>w.checked&&GRID.includes(w.value));
+const command=()=>!enough()?'Choose more fighters first.':`git clone https://github.com/kennyheidi/smash-remix-3ds.git\ncd smash-remix-3ds\nscripts/build-in-container.sh \\\n${out().length?'  --without '+out().join()+' \\\n':''}  ${path(romName)} \\\n  download ${value('what')}`;
 function draw(){
   const what=value('what'),win=value('os')==='windows';
-  $('about').textContent=ABOUT[what];$('cmd').textContent=command();
+  $('about').textContent=ABOUT[what];$('copy').disabled=$('save').disabled=!enough();$('everybody').hidden=!out().length;
+  $('count').textContent=enough()?`${who.length-out().length} of ${who.length} fighters are in.`:'At least four fighters have to stay, one of them from the grid (not from the “+” list).';$('cmd').textContent=command();
   $('need').textContent=(win?'Not tested on Windows. Install WSL first (wsl --install in PowerShell) and run this in its Ubuntu window. Your Downloads folder is /mnt/c/Users/YOUR-NAME/Downloads there. ':'')+'You need Git and Podman or Docker, an internet connection and about 10 GB of free space. The CIA ends up in the smash-remix-build folder next to the source code.';
   const steps=['Copy the CIA to the SD card and install it with FBI.','Copy your ROM to /3ds/remix/ on the SD card.',...(what==='empty'?['Copy rom.patch to /3ds/remix/ as well. It is in the smash-remix-build folder.']:[]),'Start the game. It builds about 150 MB of data, once. Leave the console on until it is done.'];
   $('card').replaceChildren(...steps.map(t=>Object.assign(document.createElement('li'),{textContent:t})));
 }
-for(const i of document.querySelectorAll('input[type=radio]'))i.onchange=draw;$('folder').oninput=draw;
+for(const i of document.querySelectorAll('input[type=radio],input[name=who]'))i.onchange=draw;$('everybody').onclick=()=>{who.forEach(w=>w.checked=true);draw()};$('folder').oninput=draw;
 $('copy').onclick=async()=>{let ok=true;try{await navigator.clipboard.writeText(command())}catch{ok=false;getSelection().selectAllChildren($('cmd'))}$('copy').textContent=ok?'Copied':'Selected: press Ctrl+C';setTimeout(()=>$('copy').textContent='Copy',2500)};
 $('save').onclick=()=>download(new Blob(['#!/bin/bash\nset -e\n'+command()+'\n'],{type:'text/x-shellscript'}),'build-smash-remix-3ds.sh');
 draw();
