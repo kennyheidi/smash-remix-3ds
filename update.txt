@@ -1,8 +1,8 @@
 smash-remix-update 1
-version 1.0.1
-news KMART stage, new Shantae moves
-news Co-op fixes, reset match, KO cheat
-news Updates inside the app
-file cia-empty 2511808 55c25b2ff8513298dadad979fac844484fb559a28f7c459b76ce3ce6131b6aff https://github.com/kennyheidi/smash-remix-3ds/releases/download/v1.0.1/SmashRemix-Empty.cia
-file rom.patch 10567419 a0fc1ee7438d7e88a46c2329382112b1f787f6bac2683334ea8f6b2ec8e7dc93 https://github.com/kennyheidi/smash-remix-3ds/releases/download/v1.0.1/rom.patch
-file apk 24830491 1b6cc9b448872eae98e0146290421b2ff0c7ba8c54fe8d3f9753f8cb9fe068c5 https://github.com/kennyheidi/smash-remix-3ds/releases/download/v1.0.1/SmashRemixPlus-1.0.1.apk
+version 1.0.2
+news Shantae charges her fireball
+news Smarter CPUs, Tifa orb combos
+news Fidget spinner, What's New, fixes
+file cia-empty 2528192 eb720a26cccd9f47cc06d39e083607806753f586747ee74a74a46b1f6052cbe1 https://github.com/kennyheidi/smash-remix-3ds/releases/download/v1.0.2/SmashRemix-Empty.cia
+file rom.patch 10596547 6fd0caec514a8213f9586b1dd48c8ab50efbe0e2204f1a89cb54498034024731 https://github.com/kennyheidi/smash-remix-3ds/releases/download/v1.0.2/rom.patch
+file apk 24873511 f7dc339bb1b436d0aafff580d8563a07709185c07e2fabd41284cba5f802a38b https://github.com/kennyheidi/smash-remix-3ds/releases/download/v1.0.2/SmashRemixPlus-1.0.2.apk
