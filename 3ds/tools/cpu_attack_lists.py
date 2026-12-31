@@ -6,7 +6,7 @@ ground or air move once, with a line per frame: "HBS frame status ga" when the s
 """
 import sys
 T={'gjab': 470, 'gftilt': 585, 'gutilt': 700, 'gdtilt': 815, 'gfsmash': 930, 'gusmash': 1045, 'gdsmash': 1160, 'gdash': 1275, 'ggrab': 1390, 'gnsp': 1505, 'gdsp': 1620, 'gusp': 1735, 'anair': 470, 'afair': 585, 'abair': 700, 'auair': 815, 'adair': 930, 'aansp': 1045, 'aadsp': 1160, 'aausp': 1275}     # the frame of each move in the input scripts
-N={81:'TIFA',82:'GEX',83:'BRIAN',84:'SHANTAE',96:'PICHU',97:'YZELDA',98:'GILBERT',99:'CLOUD'}
+N={81:'TIFA',82:'GEX',83:'BRIAN',84:'SHANTAE',96:'PICHU',98:'GILBERT',99:'CLOUD'}
 NEU={10}
 def rows(f,part):
     p=f'{sys.argv[1]}/hb-{f}-{part}.log'
@@ -35,8 +35,8 @@ def rows(f,part):
     return out
 G=dict(jab=0x13,ftilt=5,utilt=0x17,dtilt=0x20,fsmash=0x15,usmash=0x19,dsmash=0x22,grab=0x1c,nsp=9,dsp=0x1b,usp=0xd)
 A=dict(nair=0x13,fair=0x43,bair=0x44,uair=0x17,dair=0x20,ansp=9,adsp=0x1b,ausp=0xd)
-COUNTER={('BRIAN','dsp'),('SHANTAE','dsp'),('YZELDA','dsp')}
-NOATTACK={('PICHU','usp'),('YZELDA','usp'),('SHANTAE','usp')}
+COUNTER={('BRIAN','dsp'),('SHANTAE','dsp')}
+NOATTACK={('PICHU','usp'),('SHANTAE','usp')}
 def box(q):return [min(x[2]-x[4] for x in q),max(x[2]+x[4] for x in q),min(x[3]-x[4] for x in q),max(x[3]+x[4] for x in q)]
 out=['''/* Attack lists of the CPUs that play the fighters this port adds. Written by tools/cpu_attack_lists.py from measured hitboxes:
  * input, first frame, 0, nearest x, farthest x, lowest y, highest y, all from her or his feet. */

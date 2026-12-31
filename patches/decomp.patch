@@ -1531,7 +1531,7 @@ index 0e77018..892c48a 100644
          break;
  #endif
 diff --git a/src/ft/ftparam.c b/src/ft/ftparam.c
-index 948d625..a62d472 100644
+index 948d625..6ce291c 100644
 --- a/src/ft/ftparam.c
 +++ b/src/ft/ftparam.c
 @@ -356,7 +356,25 @@ void ftParamSetThrowParams(FTStruct *this_fp, GObj *throw_gobj)
@@ -1575,17 +1575,16 @@ index 948d625..a62d472 100644
      if (fp->p_voice != NULL)
      {
          if ((fp->p_voice->sfx_id != 0) && (fp->p_voice->sfx_id == fp->voice_id))
-@@ -1863,6 +1888,9 @@ void ftParamUpdateDamage(FTStruct *fp, s32 damage)
+@@ -1863,6 +1888,8 @@ void ftParamUpdateDamage(FTStruct *fp, s32 damage)
  {
  #ifdef REGION_REMIX
      damage = ftRemixMarthDSPCounterDamage(fp, damage);
-+    damage = ftRemixYoungZeldaDSPCounterDamage(fp, damage);
 +    damage = ftRemixBrianDSPCounterDamage(fp, damage);
 +    damage = ftRemixShantaeDSPCounterDamage(fp, damage);
      /* CloakingDevice prevent_damage_when_cloaked_ (0x800EA268): a cloaked
       * port keeps its current percent (new = current) and contributes no
       * move damage; zeroing here covers both, as in the asm patch. */
-@@ -2206,7 +2234,7 @@ void* ftParamMakeEffect(GObj *fighter_gobj, s32 effect_id, s32 joint_id, Vec3f *
+@@ -2206,7 +2233,7 @@ void* ftParamMakeEffect(GObj *fighter_gobj, s32 effect_id, s32 joint_id, Vec3f *
      }
      else if (lbRemixGfxIsNewEffect(effect_id))
      {
@@ -1594,7 +1593,7 @@ index 948d625..a62d472 100644
  
          if (base_effect_id < 0)
          {
-@@ -3210,6 +3238,11 @@ s32 ftParamGetCostumeDebug(s32 fkind)
+@@ -3210,6 +3237,11 @@ s32 ftParamGetCostumeDebug(s32 fkind)
  // 0x800EC130
  void ftParamInitGame(void)
  {
@@ -3043,18 +3042,15 @@ index 0545e11..180eafc 100644
          return FALSE;
      }
 diff --git a/src/ft/ftremix/ftremix.h b/src/ft/ftremix/ftremix.h
-index 6d322fa..cf103ca 100644
+index 6d322fa..1a56260 100644
 --- a/src/ft/ftremix/ftremix.h
 +++ b/src/ft/ftremix/ftremix.h
-@@ -54,6 +54,21 @@ struct FighterDescriptor;
+@@ -54,6 +54,18 @@ struct FighterDescriptor;
   */
  s32 ftRemixBindSpecials(s32 remix_id, s32 parent_fkind, s32 parent_action_count, struct FighterDescriptor *descriptor);
  
 +/** Robert keeps Captain Falcon's specials, except neutral special and up special. */
 +s32 ftRemixBindRobertSpecials(struct FighterDescriptor *descriptor);
-+
-+/** Young Zelda uses her bow, directed up special, and counter instead of Fox's specials. */
-+s32 ftRemixBindYoungZeldaSpecials(struct FighterDescriptor *descriptor);
 +
 +/** Cloud's beam, Climhazzard and Cross Slash instead of Link's specials. */
 +s32 ftRemixBindCloudSpecials(struct FighterDescriptor *descriptor);
@@ -3070,10 +3066,10 @@ index 6d322fa..cf103ca 100644
   * Returns the number of routine slots that did not resolve to a port routine.
 diff --git a/src/ft/ftremix/ftremixaiadded.c b/src/ft/ftremix/ftremixaiadded.c
 new file mode 100644
-index 0000000..31361ea
+index 0000000..7b51404
 --- /dev/null
 +++ b/src/ft/ftremix/ftremixaiadded.c
-@@ -0,0 +1,499 @@
+@@ -0,0 +1,494 @@
 +#if defined(PORT) && defined(REGION_REMIX)
 +
 +#include "ft/ftremix/ftremixaiadded.h"
@@ -3091,7 +3087,6 @@ index 0000000..31361ea
 +#define AI_USP FTREMIX_AI_WEIGHT_INPUT_USP
 +#define AI_DSP FTREMIX_AI_WEIGHT_INPUT_DSP
 +#define AI_PICHU 0x60
-+#define AI_YOUNG_ZELDA 0x61
 +#define AI_GILBERT 0x62
 +#define AI_CLOUD 0x63
 +
@@ -3132,7 +3127,6 @@ index 0000000..31361ea
 +    { REMIX_TIFA, 200.0F, 1500.0F, -450.0F, 500.0F, 0.25F, 20, FALSE },
 +    { REMIX_SHANTAE, 800.0F, 3200.0F, -250.0F, 400.0F, 0.07F, 130, TRUE },
 +    { REMIX_BRIAN, 800.0F, 2600.0F, -300.0F, 300.0F, 0.07F, 150, TRUE },
-+    { AI_YOUNG_ZELDA, 800.0F, 3000.0F, -250.0F, 500.0F, 0.07F, 150, TRUE },
 +    { AI_CLOUD, 900.0F, 2400.0F, -250.0F, 350.0F, 0.04F, 130, FALSE },
 +    { AI_PICHU, 900.0F, 2400.0F, -500.0F, 250.0F, 0.04F, 120, FALSE },
 +    { AI_GILBERT, 900.0F, 2800.0F, -200.0F, 350.0F, 0.05F, 150, FALSE },
@@ -3162,8 +3156,6 @@ index 0000000..31361ea
 +        return sFTRemixAiAddedSHANTAE;
 +    case AI_PICHU:
 +        return sFTRemixAiAddedPICHU;
-+    case AI_YOUNG_ZELDA:
-+        return sFTRemixAiAddedYZELDA;
 +    case AI_GILBERT:
 +        return sFTRemixAiAddedGILBERT;
 +    case AI_CLOUD:
@@ -3279,8 +3271,7 @@ index 0000000..31361ea
 +            return (chance > AI_CHANCE_OFTEN) ? chance : AI_CHANCE_OFTEN;
 +
 +        case REMIX_BRIAN:
-+        case REMIX_SHANTAE:
-+        case AI_YOUNG_ZELDA:            /* these only answer an attack */
++        case REMIX_SHANTAE:           /* these only answer an attack */
 +            return ((ftRemixAiAddedIsAttacking(target_fp) != FALSE) && !target_fp->is_hitstun) ? AI_CHANCE_SOMETIMES : 0.0F;
 +
 +        case AI_CLOUD:
@@ -3612,10 +3603,10 @@ index 0000000..9c5feb8
 +#endif
 diff --git a/src/ft/ftremix/ftremixaiaddedlists.h b/src/ft/ftremix/ftremixaiaddedlists.h
 new file mode 100644
-index 0000000..557424f
+index 0000000..1e00e94
 --- /dev/null
 +++ b/src/ft/ftremix/ftremixaiaddedlists.h
-@@ -0,0 +1,248 @@
+@@ -0,0 +1,220 @@
 +/* Attack lists of the CPUs that play the fighters this port adds. Written by tools/cpu_attack_lists.py from measured hitboxes:
 + * input, first frame, 0, nearest x, farthest x, lowest y, highest y, all from her or his feet. */
 +
@@ -3773,34 +3764,6 @@ index 0000000..557424f
 +    { 0x20, 8, 0, -172.0F, 175.0F, -234.0F, 223.0F },   /* dair */
 +    { 0x09, 29, 0, 275.0F, 812.0F, -49.0F, 187.0F },   /* ansp */
 +    { 0x1B, 64, 0, -190.0F, 190.0F, 900.0F, 4500.0F },   /* adsp */
-+    { -1, 0, 0, 0.0F, 0.0F, 0.0F, 0.0F },
-+};
-+
-+static FTComputerAttack sFTRemixAiAddedYZELDA[] =
-+{
-+    { 0x13, 9, 0, 17.0F, 442.0F, 107.0F, 443.0F },   /* jab */
-+    { 0x05, 11, 0, 65.0F, 440.0F, 128.0F, 330.0F },   /* ftilt */
-+    { 0x17, 7, 0, 39.0F, 326.0F, 54.0F, 389.0F },   /* utilt */
-+    { 0x17, 12, 0, -34.0F, 315.0F, 194.0F, 550.0F },
-+    { 0x20, 11, 0, -7.0F, 422.0F, -75.0F, 243.0F },   /* dtilt */
-+    { 0x15, 15, 0, 114.0F, 520.0F, 96.0F, 352.0F },   /* fsmash */
-+    { 0x19, 8, 0, -121.0F, 252.0F, 177.0F, 570.0F },   /* usmash */
-+    { 0x46, 12, 0, -121.0F, 252.0F, 177.0F, 570.0F },   /* up smash out of a dash */
-+    { 0x19, 13, 0, -319.0F, 56.0F, 31.0F, 519.0F },
-+    { 0x22, 11, 0, -321.0F, 320.0F, -62.0F, 194.0F },   /* dsmash */
-+    { 0x47, 8, 0, 342.0F, 1002.0F, 0.0F, 362.0F },   /* dash attack */
-+    { 0x1C, 6, 0, 69.0F, 353.0F, 134.0F, 418.0F },   /* grab */
-+    { 0x45, 10, 0, 69.0F, 353.0F, 134.0F, 418.0F },   /* grab out of a dash */
-+    { 0x09, 29, 0, 67.0F, 827.0F, 379.0F, 532.0F },   /* nsp */
-+    { 0x1B, 5, 0, -150.0F, 450.0F, -50.0F, 450.0F },   /* answers an attack */
-+    { -1, 0, 0, 0.0F, 0.0F, 0.0F, 0.0F },
-+    { 0x13, 3, 0, -185.0F, 185.0F, -51.0F, 502.0F },   /* nair */
-+    { 0x43, 7, 0, 9.0F, 444.0F, 92.0F, 342.0F },   /* fair */
-+    { 0x44, 5, 0, -428.0F, -11.0F, 53.0F, 305.0F },   /* bair */
-+    { 0x17, 13, 0, -150.0F, 150.0F, 418.0F, 837.0F },   /* uair */
-+    { 0x20, 10, 0, -126.0F, 223.0F, -288.0F, 242.0F },   /* dair */
-+    { 0x09, 29, 0, 67.0F, 827.0F, 408.0F, 583.0F },   /* ansp */
-+    { 0x1B, 5, 0, -150.0F, 450.0F, -50.0F, 450.0F },   /* answers an attack */
 +    { -1, 0, 0, 0.0F, 0.0F, 0.0F, 0.0F },
 +};
 +
@@ -4412,10 +4375,10 @@ index 12af40a..2b3de25 100644
  
      case REMIX_ID_DSAMUS:   /* inherited from SAMUS */
 diff --git a/src/ft/ftremix/ftremixhooks.h b/src/ft/ftremix/ftremixhooks.h
-index 5487207..bef1f99 100644
+index 5487207..efc1204 100644
 --- a/src/ft/ftremix/ftremixhooks.h
 +++ b/src/ft/ftremix/ftremixhooks.h
-@@ -25,6 +25,17 @@ sb32 ftRemixGoemonDSPIgnoresCatchStatus(FTStruct *fp);
+@@ -25,6 +25,14 @@ sb32 ftRemixGoemonDSPIgnoresCatchStatus(FTStruct *fp);
  
  /* MarthDSP counter, 0x800EA248 in ftParamUpdateDamage */
  s32 ftRemixMarthDSPCounterDamage(FTStruct *fp, s32 damage);
@@ -4427,13 +4390,10 @@ index 5487207..bef1f99 100644
 +void ftRemixShantaeHitDirection(FTStruct *this_fp, FTStruct *attacker_fp);
 +void ftRemixShantaeAttackAirLwUpdate(GObj *fighter_gobj);
 +sb32 ftRemixBrianAttack1ProcUpdate(GObj *fighter_gobj, s32 jab);
-+
-+/* Young Zelda counter: zero damage and raise the counter hit while the window is open. */
-+s32 ftRemixYoungZeldaDSPCounterDamage(FTStruct *fp, s32 damage);
  
  /* SonicUSP.action_check_patch_, 0x80150F10 in ftCommonSpecialAirCheckInterruptCommon */
  sb32 ftRemixSonicUSPIsUpSpecialUsed(FTStruct *fp);
-@@ -362,6 +373,7 @@ sb32 grRemixSpawnRespawnPointOverride(Vec3f *pos);
+@@ -362,6 +370,7 @@ sb32 grRemixSpawnRespawnPointOverride(Vec3f *pos);
  #define FTREMIX_DAMAGE_DEKU_STUN 0xA
  #define FTREMIX_DAMAGE_BURY 0xB
  #define FTREMIX_DAMAGE_FLASHBANG 0xC
@@ -4466,7 +4426,7 @@ index c72c8ec..faa947b 100644
  
      switch (ftRemixJabRulesFollowupKind(timer_word))
 diff --git a/src/ft/ftremix/ftremixkirbycopy.c b/src/ft/ftremix/ftremixkirbycopy.c
-index 9f876dd..bf9d7c1 100644
+index 9f876dd..a85d033 100644
 --- a/src/ft/ftremix/ftremixkirbycopy.c
 +++ b/src/ft/ftremix/ftremixkirbycopy.c
 @@ -18,7 +18,7 @@
@@ -4490,7 +4450,7 @@ index 9f876dd..bf9d7c1 100644
 +    case REMIX_ID_PICHU:
 +        return REMIX_ID_PIKACHU;
 +
-+    case REMIX_ID_YOUNG_ZELDA:
++    case REMIX_ID_EMPTY:
 +        return REMIX_ID_FOX;
 +
 +    case REMIX_ID_ROBERT:
@@ -4527,7 +4487,7 @@ index 33c6db7..9a015e3 100644
      case REMIX_ID_JFALCON:
      case REMIX_ID_SANDBAG:
 diff --git a/src/ft/ftremix/ftremixpartimage.c b/src/ft/ftremix/ftremixpartimage.c
-index e9ca786..889f0e4 100644
+index e9ca786..ac6aaca 100644
 --- a/src/ft/ftremix/ftremixpartimage.c
 +++ b/src/ft/ftremix/ftremixpartimage.c
 @@ -16,6 +16,7 @@
@@ -4543,7 +4503,7 @@ index e9ca786..889f0e4 100644
      *extra_count = 0;
  
 -    if ((fkind < 0) || (fkind >= FTREMIX_PARTIMAGE_CHARACTER_COUNT))
-+    /* Pichu, Young Zelda and Robert come after the mod's roster: they have a costume count but no part table. */
++    /* Pichu and Robert come after the mod's roster: they have a costume count but no part table. */
 +    if ((fkind < 0) || ((fkind >= FTREMIX_PARTIMAGE_CHARACTER_COUNT) && (remixAddedFighter(fkind) == NULL)))
      {
          return;
@@ -7513,704 +7473,6 @@ index ce511c2..cc92061 100644
  {
      FTStruct *fp = ftGetStruct(fighter_gobj);
  
-diff --git a/src/ft/ftremix/youngzelda/ftremixyoungzelda.c b/src/ft/ftremix/youngzelda/ftremixyoungzelda.c
-new file mode 100644
-index 0000000..4e5f9d4
---- /dev/null
-+++ b/src/ft/ftremix/youngzelda/ftremixyoungzelda.c
-@@ -0,0 +1,692 @@
-+/**
-+ * Young Zelda's specials.
-+ *
-+ * Neutral special is a chargeable bow. Up special is a steerable invisible
-+ * dash. Down special is a counter. Motion rows 219-228 and special files
-+ * 5473/5474 are already in the cooked fighter.
-+ */
-+
-+#if defined(PORT) && defined(REGION_REMIX)
-+
-+#include "ft/ftremix/ftremix.h"
-+#include "fighter_registry.h"
-+
-+#include <math.h>
-+#include <stdlib.h>
-+#include <string.h>
-+#include <ft/fighter.h>
-+#include <ft/ftanimend.h>
-+#include <ft/ftchar/ftfox/ftfox.h>
-+#include <ft/ftcommon/ftcommonfunctions.h>
-+#include <ft/ftmain.h>
-+#include <ft/ftparam.h>
-+#include <ft/ftphysics.h>
-+#include <gm/gmcollision.h>
-+#include <mp/mpcommon.h>
-+#include <sys/taskman.h>
-+#include <sys/utils.h>
-+#include <wp/weapon.h>
-+#include <wp/wpmap.h>
-+#include <wp/wpmain.h>
-+#include <wp/wpmanager.h>
-+#include <wp/wpmario/wpmariofireball.h>
-+#include <wp/wpsamus/wpsamusbomb.h>
-+#include <it/itcommon/itlgun.h>
-+#include <ef/efmanager.h>
-+#include <lb/lbreloc.h>
-+
-+extern void *func_800269C0_275C0(u16 id);
-+
-+enum
-+{
-+    YZ_FOX_SPECIAL_COUNT = 26,
-+    YZ_FILE_ARROW = 5473,
-+    YZ_ARROW_ATTR = 0x00,
-+    YZ_ARROW_JOINT = 13,
-+    YZ_MOTION_NSP_BEGIN = 219,
-+    YZ_MOTION_NSP_WAIT = 220,
-+    YZ_MOTION_NSP_END = 221,
-+    YZ_MOTION_NSP_AIR_BEGIN = 222,
-+    YZ_MOTION_NSP_AIR_WAIT = 223,
-+    YZ_MOTION_NSP_AIR_END = 224,
-+    YZ_MOTION_DSP = 225,
-+    YZ_MOTION_DSP_ATTACK = 226,
-+    YZ_MOTION_DSP_AIR = 227,
-+    YZ_MOTION_DSP_AIR_ATTACK = 228,
-+    YZ_FGM_BOW_FAIL = 0x76A,
-+    YZ_FGM_BOW_FULL = 0x76B,
-+    YZ_FGM_BOW_SHOOT = 0x76D,
-+    YZ_FGM_BOW_HIT_FULL = 0x76E,
-+    YZ_ARROW_LIFE = 90,
-+    YZ_ARROW_MAX_POWER = 4,
-+    YZ_USP_HOLD = 6,
-+    YZ_USP_DURATION = 75,
-+    YZ_DSP_WINDOW_START = 6,
-+    YZ_DSP_WINDOW_END = 30
-+};
-+
-+static s32 ftRemixYoungZeldaStatus(s32 index)
-+{
-+    return nFTCommonStatusSpecialStart + index;
-+}
-+
-+static s32 ftRemixYoungZeldaFoxIndex(s32 status_id)
-+{
-+    return status_id - nFTCommonStatusSpecialStart;
-+}
-+
-+static void **ftRemixYoungZeldaArrowFile(FTStruct *fp)
-+{
-+    void *file;
-+    size_t size;
-+    void *heap;
-+
-+    if ((fp->data == NULL) || (fp->data->p_file_special1 == NULL))
-+    {
-+        return NULL;
-+    }
-+    if (*fp->data->p_file_special1 != NULL)
-+    {
-+        return fp->data->p_file_special1;
-+    }
-+    file = lbRelocGetStatusBufferFile(YZ_FILE_ARROW);
-+    if (file == NULL)
-+    {
-+        size = lbRelocGetFileSize(YZ_FILE_ARROW);
-+        heap = syTaskmanMalloc(size, 0x10);
-+        if (heap != NULL)
-+        {
-+            file = lbRelocGetExternHeapFile(YZ_FILE_ARROW, heap);
-+        }
-+    }
-+    *fp->data->p_file_special1 = file;
-+    return fp->data->p_file_special1;
-+}
-+
-+/* YZeldaNSP.arrow_main_: gravity and nose-down spin both shrink as the shot is charged. */
-+static sb32 ftRemixYoungZeldaArrowUpdate(GObj *weapon_gobj)
-+{
-+    WPStruct *wp = wpGetStruct(weapon_gobj);
-+    DObj *dobj = DObjGetStruct(weapon_gobj);
-+    f32 power = (f32) wp->weapon_vars.fireball.index;
-+
-+    if (wpMainDecLifeCheckExpire(wp) != FALSE)
-+    {
-+        efManagerDustExpandSmallMakeEffect(&dobj->translate.vec.f, 1.0F);
-+        return TRUE;
-+    }
-+    wpMainApplyGravityClampTVel(wp, 0.5F - (0.15F * power), 200.0F);
-+    dobj->rotate.vec.f.x += 0.025F * (0.6F - (0.15F * power));
-+    return FALSE;
-+}
-+
-+/* YZeldaNSP.arrow_destruction_ */
-+static sb32 ftRemixYoungZeldaArrowHit(GObj *weapon_gobj)
-+{
-+    efManagerDustExpandSmallMakeEffect(&DObjGetStruct(weapon_gobj)->translate.vec.f, 1.0F);
-+    return TRUE;
-+}
-+
-+/* YZeldaNSP.arrow_stage_setting_ */
-+static void ftRemixYoungZeldaFireArrow(GObj *fighter_gobj, FTStruct *fp)
-+{
-+    Vec3f spawn_pos = { 0.0F, 0.0F, 0.0F };
-+    WPDesc desc;
-+    GObj *arrow_gobj;
-+    WPStruct *wp;
-+    void **file;
-+    s32 power = (s32) fp->motion_vars.flags.flag2;
-+    sb32 is_full;
-+    f32 speed;
-+    f32 angle;
-+    DObj *joint;
-+
-+    if (power > YZ_ARROW_MAX_POWER)
-+    {
-+        power = YZ_ARROW_MAX_POWER;
-+    }
-+    is_full = (power == YZ_ARROW_MAX_POWER);
-+    file = ftRemixYoungZeldaArrowFile(fp);
-+    if ((file == NULL) || (*file == NULL))
-+    {
-+        return;
-+    }
-+    joint = fp->joints[YZ_ARROW_JOINT];
-+    if (joint == NULL)
-+    {
-+        joint = fp->joints[nFTPartsJointTopN];
-+    }
-+    if (joint == NULL)
-+    {
-+        return;
-+    }
-+    gmCollisionGetFighterPartsWorldPosition(joint, &spawn_pos);
-+    spawn_pos.y += 208.0F;
-+    spawn_pos.z = 0.0F;
-+
-+    memset(&desc, 0, sizeof(desc));
-+    desc.kind = nWPKindBlaster;
-+    desc.p_weapon = file;
-+    desc.o_attributes = YZ_ARROW_ATTR;
-+    desc.transform_types.tk1 = 0x12;
-+    desc.transform_types.tk2 = 0x47;
-+    desc.proc_update = ftRemixYoungZeldaArrowUpdate;
-+    desc.proc_map = itLGunWeaponAmmoProcMap;
-+    desc.proc_hit = ftRemixYoungZeldaArrowHit;
-+    desc.proc_shield = ftRemixYoungZeldaArrowHit;
-+    desc.proc_hop = wpMarioFireballProcHop;
-+    desc.proc_setoff = ftRemixYoungZeldaArrowHit;
-+    desc.proc_reflector = wpSamusBombProcReflector;
-+    desc.proc_absorb = ftRemixYoungZeldaArrowHit;
-+
-+    arrow_gobj = wpManagerMakeWeapon(fighter_gobj, &desc, &spawn_pos, WEAPON_FLAG_COLLPROJECT);
-+    if (arrow_gobj == NULL)
-+    {
-+        return;
-+    }
-+    wp = wpGetStruct(arrow_gobj);
-+    wp->lifetime = YZ_ARROW_LIFE;
-+    wp->weapon_vars.fireball.index = power;
-+    wp->attack_coll.damage += power * 2;
-+    wp->attack_coll.knockback_scale += power * 12;
-+    wp->attack_coll.knockback_base += power * 4;
-+    wp->attack_coll.element = nGMHitElementSlash;
-+    wp->attack_coll.fgm_id = is_full ? YZ_FGM_BOW_HIT_FULL : 0x106;
-+    func_800269C0_275C0((power == 0) ? YZ_FGM_BOW_FAIL : is_full ? YZ_FGM_BOW_FULL : YZ_FGM_BOW_SHOOT);
-+
-+    speed = (is_full ? 50.0F : 40.0F) + (50.0F * (f32) power);
-+    angle = (is_full ? 0.1F : 0.0F) - (0.00872665F * (f32) power);
-+    wp->physics.vel_air.x = __cosf(angle) * speed * (f32) wp->lr;
-+    wp->physics.vel_air.y = __sinf(angle) * speed;
-+    wp->physics.vel_air.z = 0.0F;
-+    if (DObjGetStruct(arrow_gobj)->mobj != NULL)
-+    {
-+        DObjGetStruct(arrow_gobj)->mobj->palette_id = is_full ? 1.0F : 0.0F;
-+    }
-+    wpMainVelSetModelPitch(arrow_gobj);
-+}
-+
-+static void ftRemixYoungZeldaSetStatus(GObj *fighter_gobj, s32 status_id, u32 flags)
-+{
-+    ftMainSetStatus(fighter_gobj, status_id, 0.0F, 1.0F, flags);
-+    ftMainPlayAnimEventsAll(fighter_gobj);
-+}
-+
-+static void ftRemixYoungZeldaNSPBeginSetStatus(GObj *fighter_gobj, sb32 air)
-+{
-+    FTStruct *fp = ftGetStruct(fighter_gobj);
-+
-+    ftRemixYoungZeldaSetStatus(fighter_gobj, air ? nFTFoxStatusSpecialAirN : nFTFoxStatusSpecialN, air ? FTSTATUS_PRESERVE_FASTFALL : FTSTATUS_PRESERVE_NONE);
-+    fp->motion_vars.flags.flag0 = 0;
-+    fp->motion_vars.flags.flag1 = 0;
-+    fp->motion_vars.flags.flag2 = 0;
-+    fp->motion_vars.flags.flag3 = 0;
-+}
-+
-+static void ftRemixYoungZeldaNSPGroundSetStatus(GObj *fighter_gobj)
-+{
-+    ftRemixYoungZeldaNSPBeginSetStatus(fighter_gobj, FALSE);
-+}
-+
-+static void ftRemixYoungZeldaNSPAirSetStatus(GObj *fighter_gobj)
-+{
-+    ftRemixYoungZeldaNSPBeginSetStatus(fighter_gobj, TRUE);
-+}
-+
-+/* The power and fire flags live across the action change, as on N64: the new script's first frame sets them. */
-+static void ftRemixYoungZeldaNSPGoto(GObj *fighter_gobj, s32 index)
-+{
-+    ftRemixYoungZeldaSetStatus(fighter_gobj, ftRemixYoungZeldaStatus(index), FTSTATUS_PRESERVE_NONE);
-+}
-+
-+static void ftRemixYoungZeldaNSPBeginProcUpdate(GObj *fighter_gobj)
-+{
-+    FTStruct *fp = ftGetStruct(fighter_gobj);
-+    sb32 air = (fp->status_id == nFTFoxStatusSpecialAirN);
-+
-+    if ((fp->motion_vars.flags.flag1 != 0) && !(fp->input.pl.button_hold & fp->input.button_mask_b))
-+    {
-+        ftRemixYoungZeldaNSPGoto(fighter_gobj, air ? (YZ_FOX_SPECIAL_COUNT + 3) : (YZ_FOX_SPECIAL_COUNT + 2));
-+        return;
-+    }
-+    if (fighter_gobj->anim_frame <= 0.0F)
-+    {
-+        ftRemixYoungZeldaNSPGoto(fighter_gobj, air ? (YZ_FOX_SPECIAL_COUNT + 1) : YZ_FOX_SPECIAL_COUNT);
-+    }
-+}
-+
-+static void ftRemixYoungZeldaNSPWaitProcUpdate(GObj *fighter_gobj)
-+{
-+    FTStruct *fp = ftGetStruct(fighter_gobj);
-+    sb32 air = (fp->status_id == ftRemixYoungZeldaStatus(YZ_FOX_SPECIAL_COUNT + 1));
-+
-+    if (!(fp->input.pl.button_hold & fp->input.button_mask_b))
-+    {
-+        ftRemixYoungZeldaNSPGoto(fighter_gobj, air ? (YZ_FOX_SPECIAL_COUNT + 3) : (YZ_FOX_SPECIAL_COUNT + 2));
-+    }
-+}
-+
-+static void ftRemixYoungZeldaNSPEndProcUpdate(GObj *fighter_gobj)
-+{
-+    FTStruct *fp = ftGetStruct(fighter_gobj);
-+
-+    if (fp->motion_vars.flags.flag3 == 0)
-+    {
-+        if (fp->motion_vars.flags.flag0 != 0)
-+        {
-+            fp->motion_vars.flags.flag0 = 0;
-+            fp->motion_vars.flags.flag3 = 1;
-+            ftRemixYoungZeldaFireArrow(fighter_gobj, fp);
-+        }
-+    }
-+    if (fighter_gobj->anim_frame <= 0.0F)
-+    {
-+        mpCommonSetFighterWaitOrFall(fighter_gobj);
-+    }
-+}
-+
-+static void ftRemixYoungZeldaNSPGroundToAir(GObj *fighter_gobj)
-+{
-+    FTStruct *fp = ftGetStruct(fighter_gobj);
-+    s32 next = fp->status_id;
-+
-+    if (fp->status_id == nFTFoxStatusSpecialN)
-+    {
-+        next = nFTFoxStatusSpecialAirN;
-+    }
-+    else if (fp->status_id == ftRemixYoungZeldaStatus(YZ_FOX_SPECIAL_COUNT))
-+    {
-+        next = ftRemixYoungZeldaStatus(YZ_FOX_SPECIAL_COUNT + 1);
-+    }
-+    else if (fp->status_id == ftRemixYoungZeldaStatus(YZ_FOX_SPECIAL_COUNT + 2))
-+    {
-+        next = ftRemixYoungZeldaStatus(YZ_FOX_SPECIAL_COUNT + 3);
-+    }
-+    mpCommonSetFighterAir(fp);
-+    ftMainSetStatus(fighter_gobj, next, fighter_gobj->anim_frame, 1.0F, FTSTATUS_PRESERVE_LOOPSFX);
-+}
-+
-+static void ftRemixYoungZeldaNSPAirToGround(GObj *fighter_gobj)
-+{
-+    FTStruct *fp = ftGetStruct(fighter_gobj);
-+    s32 next = fp->status_id;
-+
-+    if (fp->status_id == nFTFoxStatusSpecialAirN)
-+    {
-+        next = nFTFoxStatusSpecialN;
-+    }
-+    else if (fp->status_id == ftRemixYoungZeldaStatus(YZ_FOX_SPECIAL_COUNT + 1))
-+    {
-+        next = ftRemixYoungZeldaStatus(YZ_FOX_SPECIAL_COUNT);
-+    }
-+    else if (fp->status_id == ftRemixYoungZeldaStatus(YZ_FOX_SPECIAL_COUNT + 3))
-+    {
-+        next = ftRemixYoungZeldaStatus(YZ_FOX_SPECIAL_COUNT + 2);
-+    }
-+    mpCommonSetFighterGround(fp);
-+    ftMainSetStatus(fighter_gobj, next, fighter_gobj->anim_frame, 1.0F, FTSTATUS_PRESERVE_LOOPSFX);
-+}
-+
-+static void ftRemixYoungZeldaNSPGroundProcMap(GObj *fighter_gobj)
-+{
-+    mpCommonProcFighterOnEdge(fighter_gobj, ftRemixYoungZeldaNSPGroundToAir);
-+}
-+
-+static void ftRemixYoungZeldaNSPAirProcMap(GObj *fighter_gobj)
-+{
-+    mpCommonProcFighterLanding(fighter_gobj, ftRemixYoungZeldaNSPAirToGround);
-+}
-+
-+static void ftRemixYoungZeldaUSPStartSetStatus(GObj *fighter_gobj, sb32 air)
-+{
-+    FTStruct *fp = ftGetStruct(fighter_gobj);
-+
-+    ftRemixYoungZeldaSetStatus(fighter_gobj, air ? nFTFoxStatusSpecialAirHiStart : nFTFoxStatusSpecialHiStart, FTSTATUS_PRESERVE_NONE);
-+    fp->motion_vars.flags.flag0 = 0;
-+    fp->motion_vars.flags.flag3 = 0;
-+    fp->status_vars.fox.specialhi.angle = F_CLC_DTOR32(90.0F);
-+}
-+
-+static void ftRemixYoungZeldaUSPGroundSetStatus(GObj *fighter_gobj)
-+{
-+    ftRemixYoungZeldaUSPStartSetStatus(fighter_gobj, FALSE);
-+}
-+
-+static void ftRemixYoungZeldaUSPAirSetStatus(GObj *fighter_gobj)
-+{
-+    ftRemixYoungZeldaUSPStartSetStatus(fighter_gobj, TRUE);
-+}
-+
-+static void ftRemixYoungZeldaUSPBeginMove(GObj *fighter_gobj)
-+{
-+    FTStruct *fp = ftGetStruct(fighter_gobj);
-+    f32 stick_x = (f32) (fp->input.pl.stick_range.x * fp->lr);
-+    f32 stick_y = (f32) fp->input.pl.stick_range.y;
-+    f32 mag = sqrtf((stick_x * stick_x) + (stick_y * stick_y));
-+
-+    if (fp->ga == nMPKineticsGround)
-+    {
-+        mpCommonSetFighterAir(fp);
-+    }
-+    ftMainSetStatus(fighter_gobj, nFTFoxStatusSpecialAirHi, 0.0F, 1.0F, FTSTATUS_PRESERVE_NONE);
-+    ftMainPlayAnimEventsAll(fighter_gobj);
-+    fp->jumps_used = fp->attr->jumps_max;
-+    fp->physics.vel_air.x = 0.0F;
-+    fp->physics.vel_air.y = 0.0F;
-+    fp->status_vars.fox.specialhi.angle = (mag < 11.0F) ? F_CLC_DTOR32(90.0F) : syUtilsArcTan2(stick_y, stick_x);
-+    fp->motion_vars.flags.flag3 = YZ_USP_DURATION;
-+    fp->is_invisible = TRUE;
-+    ftParamSetHitStatusAll(fighter_gobj, nGMHitStatusIntangible);
-+}
-+
-+static void ftRemixYoungZeldaUSPStartProcUpdate(GObj *fighter_gobj)
-+{
-+    if (fighter_gobj->anim_frame <= 0.0F)
-+    {
-+        FTStruct *fp = ftGetStruct(fighter_gobj);
-+
-+        ftRemixYoungZeldaSetStatus(fighter_gobj, (fp->ga == nMPKineticsGround) ? nFTFoxStatusSpecialHiHold : nFTFoxStatusSpecialAirHiHold, FTSTATUS_PRESERVE_NONE);
-+    }
-+}
-+
-+/* up_special_delay_: six frames in the vanish motion before she moves. */
-+static void ftRemixYoungZeldaUSPHoldProcUpdate(GObj *fighter_gobj)
-+{
-+    if (ftGetStruct(fighter_gobj)->status_total_tics >= YZ_USP_HOLD)
-+    {
-+        ftRemixYoungZeldaUSPBeginMove(fighter_gobj);
-+    }
-+}
-+
-+static void ftRemixYoungZeldaUSPMoveProcUpdate(GObj *fighter_gobj)
-+{
-+    FTStruct *fp = ftGetStruct(fighter_gobj);
-+
-+    fp->is_invisible = TRUE;
-+    fp->hitstatus = nGMHitStatusIntangible;
-+    if (fp->motion_vars.flags.flag3 > 0)
-+    {
-+        fp->motion_vars.flags.flag3--;
-+    }
-+    if (fp->motion_vars.flags.flag3 == 0)
-+    {
-+        fp->is_invisible = FALSE;
-+        ftParamSetHitStatusAll(fighter_gobj, nGMHitStatusNormal);
-+        ftMainSetStatus(fighter_gobj, nFTFoxStatusSpecialAirHiEnd, 0.0F, 1.0F, FTSTATUS_PRESERVE_NONE);
-+        ftMainPlayAnimEventsAll(fighter_gobj);
-+    }
-+}
-+
-+static void ftRemixYoungZeldaUSPMoveProcPhysics(GObj *fighter_gobj)
-+{
-+    FTStruct *fp = ftGetStruct(fighter_gobj);
-+    f32 stick_x = (f32) (fp->input.pl.stick_range.x * fp->lr);
-+    f32 stick_y = (f32) fp->input.pl.stick_range.y;
-+    f32 mag = sqrtf((stick_x * stick_x) + (stick_y * stick_y));
-+    f32 angle = fp->status_vars.fox.specialhi.angle;
-+    f32 target;
-+    f32 diff;
-+    f32 speed = 35.0F;
-+
-+    if (mag >= 11.0F)
-+    {
-+        target = syUtilsArcTan2(stick_y, stick_x);
-+        diff = target - angle;
-+        if (diff > F_CLC_DTOR32(180.0F))
-+        {
-+            diff -= F_CLC_DTOR32(360.0F);
-+        }
-+        if (diff < F_CLC_DTOR32(-180.0F))
-+        {
-+            diff += F_CLC_DTOR32(360.0F);
-+        }
-+        if (diff > 0.075F)
-+        {
-+            angle += 0.075F;
-+        }
-+        else if (diff < -0.075F)
-+        {
-+            angle -= 0.075F;
-+        }
-+        else
-+        {
-+            angle = target;
-+        }
-+        fp->status_vars.fox.specialhi.angle = angle;
-+    }
-+    fp->physics.vel_air.x = (__cosf(angle) * speed) * (f32) fp->lr;
-+    fp->physics.vel_air.y = __sinf(angle) * speed;
-+    fp->physics.vel_air.z = 0.0F;
-+}
-+
-+static void ftRemixYoungZeldaUSPEndProcUpdate(GObj *fighter_gobj)
-+{
-+    FTStruct *fp = ftGetStruct(fighter_gobj);
-+
-+    fp->is_invisible = FALSE;
-+    if (fighter_gobj->anim_frame <= 0.0F)
-+    {
-+        if (fp->ga == nMPKineticsGround)
-+        {
-+            mpCommonSetFighterWaitOrFall(fighter_gobj);
-+        }
-+        else
-+        {
-+            ftCommonFallSpecialSetStatus(fighter_gobj, 1.0F, FALSE, TRUE, TRUE, 0.35F, TRUE);
-+        }
-+    }
-+}
-+
-+static void ftRemixYoungZeldaUSPEndProcMap(GObj *fighter_gobj)
-+{
-+    mpCommonProcFighterWaitOrLanding(fighter_gobj);
-+}
-+
-+static sb32 ftRemixYoungZeldaDSPIsCounter(s32 status_id)
-+{
-+    return (status_id == nFTFoxStatusSpecialLwStart) || (status_id == nFTFoxStatusSpecialAirLwStart);
-+}
-+
-+s32 ftRemixYoungZeldaDSPCounterDamage(FTStruct *fp, s32 damage)
-+{
-+    if ((fp == NULL) || (fp->fkind != REMIX_ID_YOUNG_ZELDA))
-+    {
-+        return damage;
-+    }
-+    if (ftRemixYoungZeldaDSPIsCounter(fp->status_id) == FALSE)
-+    {
-+        return damage;
-+    }
-+    if ((fp->motion_vars.flags.flag0 == 0) &&
-+        ((fp->status_total_tics < YZ_DSP_WINDOW_START) || (fp->status_total_tics > YZ_DSP_WINDOW_END)))
-+    {
-+        return damage;
-+    }
-+    fp->motion_vars.flags.flag3 = 1;
-+    return 0;
-+}
-+
-+static void ftRemixYoungZeldaDSPSetStatus(GObj *fighter_gobj, sb32 air)
-+{
-+    FTStruct *fp = ftGetStruct(fighter_gobj);
-+
-+    ftRemixYoungZeldaSetStatus(fighter_gobj, air ? nFTFoxStatusSpecialAirLwStart : nFTFoxStatusSpecialLwStart, FTSTATUS_PRESERVE_NONE);
-+    fp->motion_vars.flags.flag0 = 0;
-+    fp->motion_vars.flags.flag3 = 0;
-+    if (air != FALSE)
-+    {
-+        fp->physics.vel_air.y = 0.0F;
-+        fp->physics.vel_air.x *= 0.5F;
-+    }
-+}
-+
-+static void ftRemixYoungZeldaDSPGroundSetStatus(GObj *fighter_gobj)
-+{
-+    ftRemixYoungZeldaDSPSetStatus(fighter_gobj, FALSE);
-+}
-+
-+static void ftRemixYoungZeldaDSPAirSetStatus(GObj *fighter_gobj)
-+{
-+    ftRemixYoungZeldaDSPSetStatus(fighter_gobj, TRUE);
-+}
-+
-+static void ftRemixYoungZeldaDSPProcUpdate(GObj *fighter_gobj)
-+{
-+    FTStruct *fp = ftGetStruct(fighter_gobj);
-+    sb32 air = (fp->ga != nMPKineticsGround);
-+
-+    if ((fp->status_total_tics >= YZ_DSP_WINDOW_START) && (fp->status_total_tics <= YZ_DSP_WINDOW_END))
-+    {
-+        fp->motion_vars.flags.flag0 = 1;
-+        fp->knockback_resist_status = 1000.0F;
-+    }
-+    else
-+    {
-+        fp->motion_vars.flags.flag0 = 0;
-+        fp->knockback_resist_status = 0.0F;
-+    }
-+    if (fp->motion_vars.flags.flag3 != 0)
-+    {
-+        fp->lr = fp->damage_lr;
-+        fp->joints[nFTPartsJointTopN]->rotate.vec.f.y = F_CLC_DTOR32(90.0F) * (f32) fp->damage_lr;
-+        ftRemixYoungZeldaSetStatus(fighter_gobj,
-+            ftRemixYoungZeldaStatus(air ? (YZ_FOX_SPECIAL_COUNT + 5) : (YZ_FOX_SPECIAL_COUNT + 4)),
-+            FTSTATUS_PRESERVE_NONE);
-+        return;
-+    }
-+    if (fighter_gobj->anim_frame <= 0.0F)
-+    {
-+        mpCommonSetFighterWaitOrFall(fighter_gobj);
-+    }
-+}
-+
-+static void ftRemixYoungZeldaDSPAttackProcUpdate(GObj *fighter_gobj)
-+{
-+    if (fighter_gobj->anim_frame <= 0.0F)
-+    {
-+        mpCommonSetFighterWaitOrFall(fighter_gobj);
-+    }
-+}
-+
-+static void ftRemixYoungZeldaDSPAirProcPhysics(GObj *fighter_gobj)
-+{
-+    FTStruct *fp = ftGetStruct(fighter_gobj);
-+
-+    ftPhysicsApplyAirVelDrift(fighter_gobj);
-+    fp->physics.vel_air.y += 1.0F;
-+}
-+
-+static void ftRemixYoungZeldaFill(FTStatusDesc *desc, s16 motion_id, u16 attack_id,
-+                                  void (*update)(GObj *), void (*physics)(GObj *), void (*map)(GObj *))
-+{
-+    desc->mflags.motion_id = motion_id;
-+    desc->mflags.attack_id = attack_id;
-+    desc->proc_update = update;
-+    desc->proc_interrupt = NULL;
-+    desc->proc_physics = physics;
-+    desc->proc_map = map;
-+}
-+
-+s32 ftRemixBindYoungZeldaSpecials(struct FighterDescriptor *descriptor)
-+{
-+    FTStatusDesc *descs;
-+    s32 count = YZ_FOX_SPECIAL_COUNT + 6;
-+    s32 i;
-+
-+    if (descriptor == NULL)
-+    {
-+        return 0;
-+    }
-+    descs = malloc((size_t) count * sizeof(FTStatusDesc));
-+    if (descs == NULL)
-+    {
-+        return 0;
-+    }
-+    memcpy(descs, dFTFoxSpecialStatusDescs, YZ_FOX_SPECIAL_COUNT * sizeof(FTStatusDesc));
-+
-+    i = ftRemixYoungZeldaFoxIndex(nFTFoxStatusSpecialN);
-+    ftRemixYoungZeldaFill(&descs[i], YZ_MOTION_NSP_BEGIN, nFTMotionAttackIDSpecialN,
-+                          ftRemixYoungZeldaNSPBeginProcUpdate, ftPhysicsApplyGroundVelFriction, ftRemixYoungZeldaNSPGroundProcMap);
-+    i = ftRemixYoungZeldaFoxIndex(nFTFoxStatusSpecialAirN);
-+    ftRemixYoungZeldaFill(&descs[i], YZ_MOTION_NSP_AIR_BEGIN, nFTMotionAttackIDSpecialN,
-+                          ftRemixYoungZeldaNSPBeginProcUpdate, ftPhysicsApplyAirVelDrift, ftRemixYoungZeldaNSPAirProcMap);
-+
-+    i = ftRemixYoungZeldaFoxIndex(nFTFoxStatusSpecialHiStart);
-+    ftRemixYoungZeldaFill(&descs[i], descs[i].mflags.motion_id, nFTMotionAttackIDSpecialHi,
-+                          ftRemixYoungZeldaUSPStartProcUpdate, ftPhysicsApplyGroundVelFriction, mpCommonSetFighterFallOnEdgeBreak);
-+    i = ftRemixYoungZeldaFoxIndex(nFTFoxStatusSpecialAirHiStart);
-+    ftRemixYoungZeldaFill(&descs[i], descs[i].mflags.motion_id, nFTMotionAttackIDSpecialHi,
-+                          ftRemixYoungZeldaUSPStartProcUpdate, ftPhysicsApplyAirVelDrift, mpCommonProcFighterWaitOrLanding);
-+    i = ftRemixYoungZeldaFoxIndex(nFTFoxStatusSpecialHiHold);
-+    ftRemixYoungZeldaFill(&descs[i], descs[i].mflags.motion_id, nFTMotionAttackIDSpecialHi,
-+                          ftRemixYoungZeldaUSPHoldProcUpdate, ftPhysicsApplyGroundVelFriction, mpCommonSetFighterFallOnEdgeBreak);
-+    i = ftRemixYoungZeldaFoxIndex(nFTFoxStatusSpecialAirHiHold);
-+    ftRemixYoungZeldaFill(&descs[i], descs[i].mflags.motion_id, nFTMotionAttackIDSpecialHi,
-+                          ftRemixYoungZeldaUSPHoldProcUpdate, ftPhysicsApplyAirVelDrift, mpCommonProcFighterWaitOrLanding);
-+    i = ftRemixYoungZeldaFoxIndex(nFTFoxStatusSpecialHi);
-+    ftRemixYoungZeldaFill(&descs[i], descs[i].mflags.motion_id, nFTMotionAttackIDSpecialHi,
-+                          ftRemixYoungZeldaUSPMoveProcUpdate, ftRemixYoungZeldaUSPMoveProcPhysics, mpCommonSetFighterFallOnGroundBreak);
-+    i = ftRemixYoungZeldaFoxIndex(nFTFoxStatusSpecialAirHi);
-+    ftRemixYoungZeldaFill(&descs[i], descs[i].mflags.motion_id, nFTMotionAttackIDSpecialHi,
-+                          ftRemixYoungZeldaUSPMoveProcUpdate, ftRemixYoungZeldaUSPMoveProcPhysics, mpCommonProcFighterWaitOrLanding);
-+    i = ftRemixYoungZeldaFoxIndex(nFTFoxStatusSpecialHiEnd);
-+    ftRemixYoungZeldaFill(&descs[i], descs[i].mflags.motion_id, nFTMotionAttackIDSpecialHi,
-+                          ftRemixYoungZeldaUSPEndProcUpdate, ftPhysicsApplyGroundVelFriction, mpCommonSetFighterFallOnGroundBreak);
-+    i = ftRemixYoungZeldaFoxIndex(nFTFoxStatusSpecialAirHiEnd);
-+    ftRemixYoungZeldaFill(&descs[i], descs[i].mflags.motion_id, nFTMotionAttackIDSpecialHi,
-+                          ftRemixYoungZeldaUSPEndProcUpdate, ftPhysicsApplyAirVelDrift, ftRemixYoungZeldaUSPEndProcMap);
-+    i = ftRemixYoungZeldaFoxIndex(nFTFoxStatusSpecialAirHiBound);
-+    ftRemixYoungZeldaFill(&descs[i], descs[i].mflags.motion_id, nFTMotionAttackIDSpecialHi,
-+                          ftRemixYoungZeldaUSPEndProcUpdate, ftPhysicsApplyAirVelDrift, ftRemixYoungZeldaUSPEndProcMap);
-+
-+    i = ftRemixYoungZeldaFoxIndex(nFTFoxStatusSpecialLwStart);
-+    ftRemixYoungZeldaFill(&descs[i], YZ_MOTION_DSP, nFTMotionAttackIDSpecialLw,
-+                          ftRemixYoungZeldaDSPProcUpdate, ftPhysicsApplyGroundVelFriction, mpCommonSetFighterFallOnEdgeBreak);
-+    i = ftRemixYoungZeldaFoxIndex(nFTFoxStatusSpecialAirLwStart);
-+    ftRemixYoungZeldaFill(&descs[i], YZ_MOTION_DSP_AIR, nFTMotionAttackIDSpecialLw,
-+                          ftRemixYoungZeldaDSPProcUpdate, ftRemixYoungZeldaDSPAirProcPhysics, mpCommonProcFighterWaitOrLanding);
-+
-+    /* Unused Fox reflector statuses end immediately if anything still enters them. */
-+    for (i = ftRemixYoungZeldaFoxIndex(nFTFoxStatusSpecialLwHit); i < YZ_FOX_SPECIAL_COUNT; i++)
-+    {
-+        if ((i == ftRemixYoungZeldaFoxIndex(nFTFoxStatusSpecialLwStart)) ||
-+            (i == ftRemixYoungZeldaFoxIndex(nFTFoxStatusSpecialAirLwStart)))
-+        {
-+            continue;
-+        }
-+        descs[i].proc_update = ftRemixYoungZeldaDSPAttackProcUpdate;
-+        descs[i].proc_interrupt = NULL;
-+    }
-+
-+    memset(&descs[YZ_FOX_SPECIAL_COUNT], 0, 6 * sizeof(FTStatusDesc));
-+    ftRemixYoungZeldaFill(&descs[YZ_FOX_SPECIAL_COUNT], YZ_MOTION_NSP_WAIT, nFTMotionAttackIDSpecialN,
-+                          ftRemixYoungZeldaNSPWaitProcUpdate, ftPhysicsApplyGroundVelFriction, ftRemixYoungZeldaNSPGroundProcMap);
-+    descs[YZ_FOX_SPECIAL_COUNT].sflags = descs[ftRemixYoungZeldaFoxIndex(nFTFoxStatusSpecialN)].sflags;
-+    ftRemixYoungZeldaFill(&descs[YZ_FOX_SPECIAL_COUNT + 1], YZ_MOTION_NSP_AIR_WAIT, nFTMotionAttackIDSpecialN,
-+                          ftRemixYoungZeldaNSPWaitProcUpdate, ftPhysicsApplyAirVelDrift, ftRemixYoungZeldaNSPAirProcMap);
-+    descs[YZ_FOX_SPECIAL_COUNT + 1].sflags = descs[ftRemixYoungZeldaFoxIndex(nFTFoxStatusSpecialAirN)].sflags;
-+    ftRemixYoungZeldaFill(&descs[YZ_FOX_SPECIAL_COUNT + 2], YZ_MOTION_NSP_END, nFTMotionAttackIDSpecialN,
-+                          ftRemixYoungZeldaNSPEndProcUpdate, ftPhysicsApplyGroundVelFriction, ftRemixYoungZeldaNSPGroundProcMap);
-+    descs[YZ_FOX_SPECIAL_COUNT + 2].sflags = descs[ftRemixYoungZeldaFoxIndex(nFTFoxStatusSpecialN)].sflags;
-+    ftRemixYoungZeldaFill(&descs[YZ_FOX_SPECIAL_COUNT + 3], YZ_MOTION_NSP_AIR_END, nFTMotionAttackIDSpecialN,
-+                          ftRemixYoungZeldaNSPEndProcUpdate, ftPhysicsApplyAirVelDrift, ftRemixYoungZeldaNSPAirProcMap);
-+    descs[YZ_FOX_SPECIAL_COUNT + 3].sflags = descs[ftRemixYoungZeldaFoxIndex(nFTFoxStatusSpecialAirN)].sflags;
-+    ftRemixYoungZeldaFill(&descs[YZ_FOX_SPECIAL_COUNT + 4], YZ_MOTION_DSP_ATTACK, nFTMotionAttackIDSpecialLw,
-+                          ftRemixYoungZeldaDSPAttackProcUpdate, ftPhysicsApplyGroundVelFriction, mpCommonSetFighterFallOnEdgeBreak);
-+    descs[YZ_FOX_SPECIAL_COUNT + 4].sflags = descs[ftRemixYoungZeldaFoxIndex(nFTFoxStatusSpecialLwStart)].sflags;
-+    ftRemixYoungZeldaFill(&descs[YZ_FOX_SPECIAL_COUNT + 5], YZ_MOTION_DSP_AIR_ATTACK, nFTMotionAttackIDSpecialLw,
-+                          ftRemixYoungZeldaDSPAttackProcUpdate, ftRemixYoungZeldaDSPAirProcPhysics, mpCommonProcFighterWaitOrLanding);
-+    descs[YZ_FOX_SPECIAL_COUNT + 5].sflags = descs[ftRemixYoungZeldaFoxIndex(nFTFoxStatusSpecialAirLwStart)].sflags;
-+
-+    descriptor->special_descs = descs;
-+    descriptor->special_descs_count = count;
-+    descriptor->special_handler[PORT_FIGHTER_SPECIAL_N] = ftRemixYoungZeldaNSPGroundSetStatus;
-+    descriptor->special_handler[PORT_FIGHTER_SPECIAL_AIR_N] = ftRemixYoungZeldaNSPAirSetStatus;
-+    descriptor->special_handler[PORT_FIGHTER_SPECIAL_HI] = ftRemixYoungZeldaUSPGroundSetStatus;
-+    descriptor->special_handler[PORT_FIGHTER_SPECIAL_AIR_HI] = ftRemixYoungZeldaUSPAirSetStatus;
-+    descriptor->special_handler[PORT_FIGHTER_SPECIAL_LW] = ftRemixYoungZeldaDSPGroundSetStatus;
-+    descriptor->special_handler[PORT_FIGHTER_SPECIAL_AIR_LW] = ftRemixYoungZeldaDSPAirSetStatus;
-+    return 0;
-+}
-+
-+#endif
 diff --git a/src/gm/gmcamera.c b/src/gm/gmcamera.c
 index e8afa24..1c8e36a 100644
 --- a/src/gm/gmcamera.c

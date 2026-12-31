@@ -23,7 +23,7 @@ GRID = {
 }
 BONUS = {
     'dark-samus': 0x22, 'lucas': 0x26, 'peppy': 0x42, 'slippy': 0x43, 'roy': 0x4A, 'dr-luigi': 0x4B, 'lanky-kong': 0x4C,
-    'dragon-king': 0x47, 'ebisumaru': 0x46, 'mad-piano': 0x36, 'pichu': 0x60, 'young-zelda': 0x61, 'gilbert': 0x62, 'cloud': 0x63,
+    'dragon-king': 0x47, 'ebisumaru': 0x46, 'mad-piano': 0x36, 'pichu': 0x60, 'gilbert': 0x62, 'cloud': 0x63,
     'tifa': 0x51, 'gex': 0x52, 'brian': 0x53, 'shantae': 0x54,
 }
 NAMES = GRID | BONUS

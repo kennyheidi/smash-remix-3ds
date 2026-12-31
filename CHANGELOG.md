@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.3 (2026-12-31)
+
+- Young Zelda was removed. Her author rudely requested it. She is gone from the game, from `rom.patch` and from the source; everyone else is as before.
+- `rom.patch` is a new one: update it together with the game.
+
 ## Build page (2026-12-31)
 
 - Choose your fighters: untick the ones you do not want on the build page, or give `scripts/build-in-container.sh` the option `--without tifa,gex`. See docs/BUILD-REMIX.md.

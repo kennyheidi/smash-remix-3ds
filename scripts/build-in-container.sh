@@ -22,10 +22,10 @@ OUT="${4:-$R/../smash-remix-build}"; mkdir -p "$OUT"; OUT="$(cd "$OUT" && pwd)"
 echo "7efec9e0983656bb0219a23c511cd1505a5f84d524e50ad4284dc1c7eb4d1403  $ROM" | sha256sum -c --status || stop "That is not an unchanged Smash Remix 2.0.1 ROM (.z64)."
 if [ "$2" = download ]; then
     PATCH="$OUT/rom.patch"
-    SUM="6fd0caec514a8213f9586b1dd48c8ab50efbe0e2204f1a89cb54498034024731  $PATCH"   # goes with this version of the source
+    SUM="df5ed5cbcf10d5587bad82f26f2f35c2c9d1cef986370222ac34b7ae1e270918  $PATCH"   # goes with this version of the source
     if ! echo "$SUM" | sha256sum -c --status 2>/dev/null; then
-        echo "Downloading rom.patch (10 MB)"
-        curl -fL --retry 3 -o "$PATCH" https://github.com/kennyheidi/smash-remix-3ds/releases/download/v1.0.2/rom.patch || stop "rom.patch could not be downloaded."
+        echo "Downloading rom.patch (9 MB)"
+        curl -fL --retry 3 -o "$PATCH" https://github.com/kennyheidi/smash-remix-3ds/releases/download/v1.0.3/rom.patch || stop "rom.patch could not be downloaded."
         echo "$SUM" | sha256sum -c --status || stop "The downloaded rom.patch is damaged. Run this again."
     fi
 else PATCH="$(realpath "$2")"; fi

@@ -16,8 +16,8 @@ def install_extras():
         install_pichu()
     from fix_piano_black import fix_piano_black
     fix_piano_black()
-    from install_yzelda import main as install_yzelda
-    install_yzelda()
+    from empty_slot import main as empty_slot
+    empty_slot()
     from install_robert import main as install_robert
     install_robert()
     from install_robert_moves import main as install_robert_moves
@@ -51,11 +51,11 @@ def install_extras():
     fit_sizes()
     # Robert's move restore rewrites the RAM image, so the EXTRA light-spark
     # graphics have to be appended again after that restore.
-    from install_yzelda import append_extra_gfx, ROM
+    from empty_slot import append_extra_gfx, ROM
     ram_path = ROOT / 'assets' / 'remix' / 'ram_image.bin'
     ram_path.write_bytes(append_extra_gfx(ram_path.read_bytes(), ROM.read_bytes()))
     # Bottom-screen portraits are decoded from reloc.pak, so this has to run
-    # after Pichu's, Young Zelda's, Robert's, and Cloud's portrait sprites are appended.
+    # after Pichu's, Robert's, and Cloud's portrait sprites are appended.
     from prepare_bottom_assets import main as prepare_bottom
     prepare_bottom()
 

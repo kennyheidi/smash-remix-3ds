@@ -1,6 +1,6 @@
 # Building Smash Remix for 3DS
 
-> **You need `rom.patch`**, the data of the added fighters and stages that is not in the ROM: [download it from the release](https://github.com/kennyheidi/smash-remix-3ds/releases/download/v1.0.2/rom.patch). SHA-256 `a0fc1ee7438d7e88a46c2329382112b1f787f6bac2683334ea8f6b2ec8e7dc93`.
+> **You need `rom.patch`**, the data of the added fighters and stages that is not in the ROM: [download it from the release](https://github.com/kennyheidi/smash-remix-3ds/releases/download/v1.0.3/rom.patch). SHA-256 `df5ed5cbcf10d5587bad82f26f2f35c2c9d1cef986370222ac34b7ae1e270918`.
 
 ## The short way
 
@@ -20,7 +20,7 @@ scripts/build-in-container.sh --without tifa,gex /path/to/smashremix-2.0.1.z64 d
 
 The [build page](https://kennyheidi.github.io/smash-remix-3ds/) writes this line for you. By hand it is `python3 tools/choose_fighters.py --without tifa,gex` in `3ds/`, before `tools/build.py`; without `--without`, everybody is back. The names:
 
-`marina dr-mario luigi mario donkey-kong link samus captain-falcon ganondorf sonic dedede young-link ness yoshi kirby fox pikachu jigglypuff falco sheik goemon crash wario peach bowser wolf conker mewtwo marth banjo`, and from the "+" list `dark-samus lucas peppy slippy roy dr-luigi lanky-kong dragon-king ebisumaru mad-piano pichu young-zelda gilbert cloud tifa gex brian shantae`.
+`marina dr-mario luigi mario donkey-kong link samus captain-falcon ganondorf sonic dedede young-link ness yoshi kirby fox pikachu jigglypuff falco sheik goemon crash wario peach bowser wolf conker mewtwo marth banjo`, and from the "+" list `dark-samus lucas peppy slippy roy dr-luigi lanky-kong dragon-king ebisumaru mad-piano pichu gilbert cloud tifa gex brian shantae`.
 
 These fighters, with their Japanese, European and polygon versions, are gone from the select screens, Random, the title screen's demos, Remix 1P and All-Star. If too few are left for a mode, some opponents come more than once. Fixed line-ups stay as they are: the classic 1P Game, bosses, the Kirby team, the "how to play" film, the 12 Character Battle presets and the Characters screen. The CIA does not get smaller, because fighters share data. At least four have to stay, one of them from the grid.
 

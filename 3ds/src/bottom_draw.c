@@ -126,7 +126,7 @@ static const char* remixNames[]={
     "CRASH","PEACH","ROY","DR. LUIGI","LANKY",
     "POLYGON","POLYGON","POLYGON","POLYGON","TIFA","GEX","BRIAN","SHANTAE","POLYGON","POLYGON",
     "POLYGON","POLYGON","POLYGON","POLYGON","POLYGON","POLYGON","POLYGON","POLYGON","POLYGON","PICHU",
-    "YOUNG ZELDA","GILBERT","CLOUD"
+    "","GILBERT","CLOUD"
 };
 _Static_assert(sizeof remixNames/sizeof remixNames[0]==BOTTOM_REMIX_FKIND_COUNT,"remixNames");
 static const char* fighterName(unsigned c){

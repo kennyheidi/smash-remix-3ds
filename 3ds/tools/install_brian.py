@@ -14,7 +14,7 @@ import install_cloud as cloud
 import install_tifa as tifa
 from install_cloud import add_sprite
 from install_pichu import append_files, payload, reloc_slots, replace_file, rgba5551, sprite_buffer, write_chain
-from install_yzelda import RELOC_TABLE, ExtraRom, motion_rows, reloc_extract, relocate_scripts, remap_row
+from empty_slot import RELOC_TABLE, ExtraRom, motion_rows, reloc_extract, relocate_scripts, remap_row
 from work_paths import WORKSPACE
 
 ASSETS = tifa.ASSETS
@@ -125,7 +125,7 @@ def add_moves(ram, rom, rows, mapping):
 
 def renumber_scripts(words, starts, size):
     """His effect and sound numbers, in place, command by command."""
-    from install_yzelda import REMIX_SIZE, VANILLA_SIZE
+    from empty_slot import REMIX_SIZE, VANILLA_SIZE
     seen, pending = set(), [s // 4 for s in starts]
     count = {'effects': 0, 'sounds': 0}
     while pending:

@@ -8,7 +8,6 @@ from install_pichu import payload, replace_file
 
 # Fighter -> the size he came with, the size he gets.
 SIZES = {0x62: (1.05, 0.84),        # Robert, as tall as Falcon and Samus
-         0x61: (1.078, 0.96),       # Young Zelda, as tall as Young Link
          0x53: (1.05, 1.187)}       # Brian, as tall as Ness
 
 

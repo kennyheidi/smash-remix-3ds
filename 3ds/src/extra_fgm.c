@@ -34,7 +34,6 @@ static ExtraFgmBank banks[] =
 {
     { 0x609, 15, "audio/pichu_voice.bin" },
     { 0x63A, 28, "audio/cloud_sounds.bin" },
-    { 0x76A, 26, "audio/yzelda_sounds.bin" },
     { 0x790, 1, "audio/microsoft_star_ko.bin" }, /* robert_costumes.py */
     { 0x791, 1, "audio/robert_select.bin" },
     { 0x7A0, 20, "audio/tifa_english.bin" },     /* install_tifa.py */
@@ -74,7 +73,6 @@ int extraFgmPlay(unsigned fgm)
     static unsigned turn;
     unsigned index, header, room, first, count, i, slot = 0, most = 0;
 
-    if (fgm == 0x618) fgm = 0x771; /* Young Zelda's announcer call, as the port's tables name it */
     for (i = 0; i < sizeof(takes) / sizeof(takes[0]); i++)
         if (fgm == takes[i].first)
         {

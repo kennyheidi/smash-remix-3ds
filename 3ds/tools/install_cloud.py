@@ -14,7 +14,7 @@ from install_pichu import (append_files, ia8_image, payload, reloc_slots, replac
                            write_chain, write_sprite)
 from install_pichu_extras import write_bank
 from install_robert_moves import RELOC_CPP, RELOC_H
-from install_yzelda import RAM_BASE, ROM, ExtraRom, motion_rows, relocate_scripts, remap_row
+from empty_slot import RAM_BASE, ROM, ExtraRom, motion_rows, relocate_scripts, remap_row
 from work_paths import WORKSPACE
 
 ROOT = Path(__file__).resolve().parents[1]

@@ -1,7 +1,9 @@
-"""Install Young Zelda from the local EXTRA ROM as fighter 0x61.
+"""The empty number 0x61, and what the installers of Cloud and Brian share to read the EXTRA ROM.
 
-Runs after Pichu. Extracted files, motion scripts, and CSS art stay in the
-local cooked assets. The public package must not include them.
+A fighter had this number until 1.0.2. The files, pictures and table rows behind it have fixed places, so the number stays, with nothing in it:
+49 files of nothing, clear pictures, and Fox's own rows. No menu offers it (remix_css_roster.h).
+It is kept for a new fighter: put its installer behind the others, let it overwrite row 0x61 and the pictures, and take
+REMIX_CSS_EMPTY_SLOT out of remix_css_roster.h.
 """
 import importlib.util
 import shutil
@@ -23,12 +25,12 @@ from work_paths import WORKSPACE, material
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = ROOT / 'assets'
-BACKUP = WORKSPACE / 'yzelda-backup'
-MARKER = ASSETS / 'yzelda.installed'
+BACKUP = WORKSPACE / 'slot-61-backup'
+MARKER = ASSETS / 'slot-61.installed'
 ROM = material('extra_rom', 'extra/remix-extra.z64')
-ART = WORKSPACE / 'smash3ds/remix/upstream/extra_characters/YZelda'
+FILES = 49
 BASE_COUNT = 5471
-YZELDA = 0x61
+EMPTY = 0x61
 FOX = 0x01
 OLD_ROSTER = 97
 PORTRAIT = 0x31B5C
@@ -43,8 +45,8 @@ MENU_MOTIONS = 0x804F4A50
 MAIN_COUNT = 229
 MENU_COUNT = 15
 ATTR = 0x5F4
-COSTUME_MAX = 0x805281D0 + YZELDA
-DEFAULT_COSTUMES = 0x8049AAF0 + YZELDA * 8
+COSTUME_MAX = 0x805281D0 + EMPTY
+DEFAULT_COSTUMES = 0x8049AAF0 + EMPTY * 8
 
 VANILLA_SIZE = {
     0: 1, 1: 1, 2: 1, 3: 5, 4: 5, 5: 1, 6: 1, 7: 2, 8: 1, 9: 1, 10: 1, 11: 1,
@@ -80,7 +82,7 @@ def restore():
     for rel in ('reloc.pak', 'remix/fighters.bin', 'remix/ram_image.bin'):
         src = BACKUP / rel
         if not src.exists():
-            raise SystemExit(f'missing Young Zelda backup {src}')
+            raise SystemExit(f'missing backup {src}')
         shutil.copy2(src, ASSETS / rel)
 
 
@@ -290,32 +292,14 @@ def needed_files(rom, rows):
     return need
 
 
-def install_files(pak, rom):
+def install_files(pak):
     count = struct.unpack_from('<I', pak, 12)[0]
     if count != BASE_COUNT:
-        raise SystemExit(f'expected {BASE_COUNT} reloc files before Young Zelda, found {count}')
-    rows = motion_rows(rom, MAIN_MOTIONS, MAIN_COUNT) + motion_rows(rom, MENU_MOTIONS, MENU_COUNT)
-    mapping = {}
-    appended = []
-    for fid in sorted(needed_files(rom, rows)):
-        data, intern, extern, deps = rom.file(fid)
-        if fid < count:
-            current, _i, _e, _d = payload(pak, fid)
-            if current == data:
-                mapping[fid] = fid
-                continue
-        mapping[fid] = count + len(appended)
-        appended.append([fid, data, intern, extern, deps])
-    files = []
-    for _fid, data, intern, extern, deps in appended:
-        files.append((data, intern, extern, [mapping.get(dep, dep) for dep in deps]))
-    if files:
-        pak = append_files(pak, files)
-    return pak, mapping, len(files)
+        raise SystemExit(f'expected {BASE_COUNT} reloc files before the empty number, found {count}')
+    return append_files(pak, [(bytes(16), 0xFFFF, 0xFFFF, [])] * FILES)
 
 
 def append_portrait(pak):
-    from PIL import Image
     portraits, intern, extern, deps = payload(pak, 0xA05)
     if len(portraits) != PORTRAIT:
         raise SystemExit(f'portrait file length {len(portraits):#x} is not {PORTRAIT:#x}')
@@ -338,8 +322,8 @@ def append_portrait(pak):
         slots.append(((dst + 52) // 4, dst_bitmap // 4))
         slots.append(((dst_bitmap + 8) // 4, dst_pixels // 4))
     write_chain(data, slots)
-    write_sprite(data, intern, PORTRAIT, rgba5551(Image.open(ART / 'portrait.png')))
-    write_sprite(data, intern, PORTRAIT + PORTRAIT_FLASH, rgba5551(Image.open(ART / 'portrait_flash.png')))
+    write_sprite(data, intern, PORTRAIT, bytes(2048))
+    write_sprite(data, intern, PORTRAIT + PORTRAIT_FLASH, bytes(2048))
     return replace_file(pak, 0xA05, bytes(data), intern, extern, deps)
 
 
@@ -365,9 +349,9 @@ def append_name(pak):
     slots.append(((dst + 52) // 4, dst_bitmap // 4))
     slots.append(((dst_bitmap + 8) // 4, dst_pixels // 4))
     write_chain(data, slots)
-    plate = ia8_image(__import__('PIL').Image.open(ART / 'nameplate.png'), 72, 16)
+    plate = bytes(72 * 16)
     if len(plate) != nbytes:
-        raise SystemExit('Young Zelda nameplate does not fit the 72x16 CSS name')
+        raise SystemExit('the name is not 72x16')
     write_sprite(data, intern, dst, plate)
     return replace_file(pak, 0x11, bytes(data), intern, extern, deps)
 
@@ -383,46 +367,17 @@ def remap_row(row, mapping, scripts):
     return anim, cmd, flags
 
 
-def install_blob(mapping, scripts, main_size):
+def install_blob():
+    """Row 0x61 of the fighters: Fox's."""
     blob = bytearray((ASSETS / 'remix' / 'fighters.bin').read_bytes())
     count = struct.unpack_from('<I', blob, 8)[0]
     if count != OLD_ROSTER:
         raise SystemExit(f'fighter blob count {count}, expected {OLD_ROSTER}')
-    old_region = 16 + OLD_ROSTER * 0x80
-    records = bytearray(blob[16:old_region])
-    motions = bytearray(blob[old_region:])
-    for index in range(OLD_ROSTER):
-        base = index * 0x80
-        for field in (0x38, 0x40):
-            off = struct.unpack_from('<I', records, base + field)[0]
-            struct.pack_into('<I', records, base + field, off)
-    fox = bytearray(records[FOX * 0x80:(FOX + 1) * 0x80])
-    struct.pack_into('<I', fox, 0, YZELDA)
-    files = list(struct.unpack_from('<9I', fox, 4))
-    files[0] = mapping[0x1D2A]
-    files[1] = 208
-    files[2] = 0
-    files[3] = mapping[0x1D2B]
-    files[4] = mapping[0x1D2E]
-    files[5] = mapping[0x1D2C]
-    files[6] = 0x15A
-    files[7] = 0xA1
-    files[8] = mapping[0x1D2D]
-    struct.pack_into('<9I', fox, 4, *files)
-    struct.pack_into('<I', fox, 0x28, main_size)
-    struct.pack_into('<I', fox, 0x2C, ATTR)
-    main_off = len(motions)
-    menu_off = main_off + MAIN_COUNT * 12
-    struct.pack_into('<IIII', fox, 0x34, MAIN_COUNT, main_off, MENU_COUNT, menu_off)
-    records += fox
-    rom = ExtraRom(ROM)
-    for row in motion_rows(rom, MAIN_MOTIONS, MAIN_COUNT) + motion_rows(rom, MENU_MOTIONS, MENU_COUNT):
-        motions += struct.pack('<III', *remap_row(row, mapping, scripts))
-    out = bytearray(blob[:16])
-    struct.pack_into('<I', out, 8, OLD_ROSTER + 1)
-    out += records
-    out += motions
-    (ASSETS / 'remix' / 'fighters.bin').write_bytes(out)
+    end = 16 + OLD_ROSTER * 0x80
+    fox = bytearray(blob[16 + FOX * 0x80:16 + (FOX + 1) * 0x80])
+    struct.pack_into('<I', fox, 0, EMPTY)
+    struct.pack_into('<I', blob, 8, OLD_ROSTER + 1)
+    (ASSETS / 'remix' / 'fighters.bin').write_bytes(blob[:end] + fox + blob[end:])
 
 
 def patch_costumes(ram):
@@ -497,35 +452,21 @@ def main():
     count = struct.unpack_from('<I', pak_path.read_bytes(), 12)[0]
     if MARKER.exists() or count != BASE_COUNT:
         if not MARKER.exists():
-            raise SystemExit(f'reloc pack has {count} files and no Young Zelda marker')
+            raise SystemExit(f'reloc pack has {count} files and no marker')
         restore()
     else:
         snapshot()
 
-    rom = ExtraRom(ROM)
-    pak = pak_path.read_bytes()
-    pak, mapping, added = install_files(pak, rom)
-    pak = append_portrait(pak)
-    pak = append_name(pak)
+    pak = append_name(append_portrait(install_files(pak_path.read_bytes())))
     pak_path.write_bytes(pak)
-
-    roots = []
-    for row in motion_rows(rom, MAIN_MOTIONS, MAIN_COUNT) + motion_rows(rom, MENU_MOTIONS, MENU_COUNT):
-        cmd = row[1]
-        if cmd >= RAM_BASE and cmd != 0x80000000:
-            roots.append(cmd)
     ram = (ASSETS / 'remix' / 'ram_image.bin').read_bytes()
-    scripts_blob, scripts = relocate_scripts(rom, ram, sorted(set(roots)))
-    ram = patch_costumes(ram) + scripts_blob
-    ram = append_extra_gfx(ram, rom.rom)
+    ram = append_extra_gfx(bytes(patch_costumes(ram)), ROM.read_bytes())
     (ASSETS / 'remix' / 'ram_image.bin').write_bytes(ram)
-
-    main_size = len(rom.file(0x1D2A)[0])
-    install_blob(mapping, scripts, main_size)
-    MARKER.write_text(f'files {added}\nportrait {PORTRAIT:#x}\nname {NAME:#x}\n', encoding='utf-8')
+    install_blob()
+    MARKER.write_text(f'files {FILES}\nportrait {PORTRAIT:#x}\nname {NAME:#x}\n', encoding='utf-8')
     from prepare_reloc_index import main as prepare_index
     prepare_index()
-    print(f'Young Zelda installed: {added} reloc files, scripts {len(scripts_blob)} bytes')
+    print('Number 0x61 is empty')
 
 
 if __name__ == '__main__':

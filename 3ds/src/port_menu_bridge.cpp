@@ -382,7 +382,7 @@ void BuildPages() {
         });
         section("Super Smash Bros.", { "HAL Laboratory, Nintendo" });
         section("Smash Remix", { "The Smash Remix team: JSsixtyfour, FraySSB,", "jtl3d, jordanbarkley, pring-les and others" });
-        section("Smash Remix +EXTRA", { "joaorb64 and contributors.", "Young Zelda and Cloud come from here." });
+        section("Smash Remix +EXTRA", { "joaorb64 and contributors.", "Cloud comes from here." });
         section("Decompilation", { "VetriTheRetri and ssb-decomp-re contributors" });
         section("PC port and Remix port", { "BattleShip: JRickey and contributors", "BattleShip Remix: lucasliet and contributors" });
         section("Nintendo 3DS port", {

@@ -21,7 +21,7 @@ It reads one small text file, [`update.txt`](https://kennyheidi.github.io/smash-
 
 1. Raise the version in `port/remix/remix_port_version.h` (3DS and PC) and give Android the same name and a higher version code.
 2. Put the files into a GitHub release.
-3. `python3 scripts/make-update-page.py 1.0.2 update.txt --news "What is new" --file cia-empty SmashRemix-Empty.cia URL --file rom.patch rom.patch URL --file apk SmashRemixPlus.apk URL`
+3. `python3 scripts/make-update-page.py 1.0.3 update.txt --news "What is new" --file cia-empty SmashRemix-Empty.cia URL --file rom.patch rom.patch URL --file apk SmashRemixPlus.apk URL`
 4. Publish `update.txt` last, on the `gh-pages` branch. Whatever is not listed is not offered.
 
 APKs must always be signed with the same key, or Android refuses the update.

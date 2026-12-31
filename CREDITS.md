@@ -6,7 +6,7 @@ This port stands on other people's work. Thank you to all of them. None of them 
 | --- | --- |
 | Super Smash Bros. (N64) | HAL Laboratory and Nintendo |
 | Smash Remix | [The Smash Remix team](https://github.com/JSsixtyfour/smashremix) and [contributors](https://github.com/JSsixtyfour/smashremix/graphs/contributors); the full list is in the game's credits |
-| Smash Remix +EXTRA (Young Zelda, Cloud) | [joaorb64](https://github.com/joaorb64/smashremix-plus-extra) and contributors |
+| Smash Remix +EXTRA (Cloud) | [joaorb64](https://github.com/joaorb64/smashremix-plus-extra) and contributors |
 | Decompilation | [VetriTheRetri/ssb-decomp-re](https://github.com/VetriTheRetri/ssb-decomp-re) and contributors |
 | BattleShip, the PC port | [JRickey](https://github.com/JRickey/BattleShip) and contributors |
 | BattleShip Remix, the Remix in C | [lucasliet](https://github.com/lucasliet/BattleShip-remix) and contributors |
@@ -21,7 +21,6 @@ This port stands on other people's work. Thank you to all of them. None of them 
 | | Source | Rights |
 | --- | --- | --- |
 | Pichu | a fan-made Smash Remix character pack | Nintendo, Creatures, GAME FREAK |
-| Young Zelda | Smash Remix +EXTRA | Nintendo |
 | Cloud | Smash Remix +EXTRA | Square Enix |
 | Tifa | model from *Final Fantasy VII Ever Crisis*, voice from *Final Fantasy VII Remake*; moves made for this port | Square Enix |
 | Gex, Channel Surfing | *Gex 3: Deep Cover Gecko*; moves made for this port | Crystal Dynamics and the current rights holders |

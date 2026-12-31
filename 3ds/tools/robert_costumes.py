@@ -40,7 +40,7 @@ UP_SMASH_HALF = 200     # the hitbox is 400 across
 SMASH_X, SMASH_Y, SMASH_HALF = 290, 190, 130  # the hitboxes in install_robert_moves sit on these
 STOCK_LUTS = range(0x388, 0x3A0, 4)
 STOCK_SPRITE = 0xC6A8
-PICHU, YZELDA, ROBERT = 0x60, 0x61, 0x62
+PICHU, EMPTY, ROBERT = 0x60, 0x61, 0x62
 
 # Inner and outer layer boxes: (inner x, inner y, outer x, outer y, w, h, d).
 BOXES = (
@@ -310,7 +310,7 @@ def patch_tables(count):
     ram[row:row + 8] = bytes(pick + [2 % count, 0, 1 % count, last])
     # The mod's tables stop before the added fighters: use the stages of the
     # fighter each one is based on (targets start at stage 17, platforms at 29).
-    for fkind, owner in ((PICHU, 9), (YZELDA, 5), (ROBERT, 7)):
+    for fkind, owner in ((PICHU, 9), (EMPTY, 1), (ROBERT, 7)):
         for name, start in (('BTT', 17), ('BTP', 29), ('REMIX_BTT', 17), ('REMIX_BTP', 29)):
             ram[at(f'Character__{name}_TABLE') + fkind] = start + owner
     path.write_bytes(bytes(ram))

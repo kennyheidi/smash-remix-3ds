@@ -1,6 +1,6 @@
 """Install Robert as fighter 0x62 on Captain Falcon's skeleton.
 
-Runs after Young Zelda. The model, portrait, and name stay in the local
+Runs after empty_slot.py. The model, portrait, and name stay in the local
 cooked assets. The public package must not include them.
 """
 import shutil
@@ -133,7 +133,7 @@ def append_name(pak):
     template = 0x28008
     _sp, sprite, bitmap, nbytes = sprite_buffer(names, intern, template)
     if bitmap.width_img != 72 or bitmap.actualHeight != 16 or sprite.bpp() != 8 or nbytes != 1152:
-        raise SystemExit('Young Zelda name sprite is not the 72x16 IA8 template')
+        raise SystemExit('name sprite is not the 72x16 IA8 template')
     data = bytearray(names)
     sprite_bytes = 68
     bitmap_bytes = 16

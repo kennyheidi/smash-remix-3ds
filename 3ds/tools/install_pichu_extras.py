@@ -179,7 +179,6 @@ def fix_voices(pak):
 NAMES_FILE, NAMES_SIZE, NAME_SOURCE = 0xC, 0xD8E0, 0xCB50
 NAME_W, NAME_H, NAME_BYTES = 80, 12, 480
 NAME_STRIDE = 0x240
-YZELDA = WORKSPACE / 'smash3ds/remix/upstream/extra_characters/YZelda'
 
 
 def read_name(data, intern, off):
@@ -233,20 +232,21 @@ def png_name(path):
 
 
 def add_names(pak):
+    from PIL import Image
     data, intern, extern, deps = payload(pak, NAMES_FILE)
     # Drop the names of an earlier install, then add them again.
     slots = [s for s in reloc_slots(data, intern) if s[0] * 4 < NAMES_SIZE]
     data = bytearray(data[:NAMES_SIZE])
     write_chain(data, slots)
     images = [png_name(PATCH / 'nameplate_singleplayer.png'),
-              png_name(YZELDA / 'nameplate_singleplayer.png'), robert_name(data, intern), gex_name(data, intern),
+              Image.new('L', (NAME_W, NAME_H), 0), robert_name(data, intern), gex_name(data, intern),
               microsoft_name(data, intern)]
     for i, img in enumerate(images):
         pixels = NAMES_SIZE + i * NAME_STRIDE
         bitmap, sprite = pixels + NAME_BYTES, pixels + NAME_BYTES + 16
         data += bytes(NAME_STRIDE)
         data[bitmap:sprite + 68] = data[NAME_SOURCE - 16:NAME_SOURCE + 68]
-        width = img.getbbox()[2] + 1
+        width = (img.getbbox() or (0, 0, 15))[2] + 1
         struct.pack_into('>h', data, sprite + 4, width)
         # The game derives the row pitch from the drawn width, so the image must be no wider.
         stored = (width + 15) & ~15
@@ -266,9 +266,7 @@ def main():
     pak_path.write_bytes(add_names(fix_voices(pak_path.read_bytes())))
     fix_menu_rows()
     write_bank('pichu_voice.bin', [PATCH / 'sounds' / f'{name}.aifc' for name in VOICES])
-    # The build tool numbers a character's sounds by file name, ignoring case: FGM 0x76A onward.
-    write_bank('yzelda_sounds.bin', sorted((YZELDA / 'sounds').glob('*.aifc'), key=lambda path: path.name.lower()))
-    print('Pichu menu rows, Pichu voices and Young Zelda sounds installed')
+    print('Pichu menu rows and voices installed')
 
 
 if __name__ == '__main__':
