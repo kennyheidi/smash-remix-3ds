@@ -10,11 +10,11 @@ It builds on [2gifts' Smash 64 port for the New 3DS](https://github.com/2gifts/s
 
 ## You need your own ROM
 
-This is a source release: there is no finished CIA to download, because the licence of the graphics backend does not allow it. Build one yourself with [docs/BUILD-REMIX.md](docs/BUILD-REMIX.md). No ROM is included. On first start the game asks for your **Smash Remix 2.0.1** ROM, checks it, and builds its data from it.
+[Release 1.0.1](https://github.com/kennyheidi/smash-remix-3ds/releases/tag/v1.0.1) has an empty CIA for New 3DS (copy `rom.patch` to `/3ds/remix/` as well) and an Android APK. You can also build it yourself with [docs/BUILD-REMIX.md](docs/BUILD-REMIX.md). No ROM is included. On first start the game asks for your **Smash Remix 2.0.1** ROM, checks it, and builds its data from it.
 
 1. Make the ROM with the official [Smash Remix patcher](https://smashremix.net/patcher/) from your own copy of Super Smash Bros.
 2. Copy it to the SD card as `/3ds/remix/<any name>.z64`. It must be exactly 65,536,000 bytes (SHA-256 `7efec9e0983656bb0219a23c511cd1505a5f84d524e50ad4284dc1c7eb4d1403`).
-3. Install the CIA you built with FBI and start it. Building the data needs about 150 MB of free space and is done once. An update may do it again, so keep the ROM there.
+3. Install the CIA with FBI and start it. Building the data needs about 150 MB of free space and is done once. An update may do it again, so keep the ROM there.
 
 Sound needs the DSP firmware of your own console (`/3ds/dspfirm.cdc`): Luma3DS, Rosalina menu, *Miscellaneous options*, *Dump DSP firmware*.
 
