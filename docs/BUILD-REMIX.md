@@ -1,5 +1,17 @@
 # Building Smash Remix for 3DS
 
+> **You need `rom.patch`**, the data of the added fighters and stages that is not in the ROM. It has not been published, so for now only people who already have it can finish a build.
+
+## The short way
+
+The [build page](https://kennyheidi.github.io/smash-remix-3ds/) checks your files and writes the command for you. With Git and Podman or Docker installed:
+
+```bash
+scripts/build-in-container.sh /path/to/smashremix-2.0.1.z64 /path/to/rom.patch new
+```
+
+`new`, `old`, `both`, or `empty` (a CIA without any data, which reads the ROM and `rom.patch` from `/3ds/remix/` on the SD card). Tested on Linux with Podman. The rest of this page does the same by hand.
+
 Built on 64-bit Linux. You need Python 3.10+ with `3ds/requirements.txt`, a C compiler, Git, the tools listed in [BUILD-3DS.md](BUILD-3DS.md) (devkitARM with libctru and citro3d, LLVM, picasso, 3dsxtool, bannertool, makerom) and your own Smash Remix 2.0.1 ROM.
 
 The scripts call the LLVM programs by their Windows names (`clang.exe`, `clang++.exe`, `ld.lld.exe`, `llvm-ar.exe`, `llvm-nm.exe`, `llvm-objcopy.exe`, `llvm-ranlib.exe`). On Linux, put small shell scripts with those names in one folder that start the real programs, and set `llvm_bin` to it.
@@ -28,7 +40,7 @@ Relative paths count from `3ds/`, where the commands below are run.
 
 ## 3. Data
 
-The quickest way is `rom.patch` from a release of this port. It holds only what is not in the ROM:
+The quickest way is `rom.patch` (not published, see above). It holds only what is not in the ROM:
 
 ```bash
 cd 3ds

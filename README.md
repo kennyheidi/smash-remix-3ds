@@ -32,7 +32,7 @@ There is no wireless or online play.
 
 ## Building
 
-See [docs/BUILD-REMIX.md](docs/BUILD-REMIX.md).
+Use the [build page](https://kennyheidi.github.io/smash-remix-3ds/) or see [docs/BUILD-REMIX.md](docs/BUILD-REMIX.md). Both need `rom.patch`, which has not been published.
 
 ## Licences
 
