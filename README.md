@@ -34,6 +34,10 @@ There is no wireless or online play.
 
 Use the [build page](https://kennyheidi.github.io/smash-remix-3ds/) or see [docs/BUILD-REMIX.md](docs/BUILD-REMIX.md). Both need your ROM and [`rom.patch`](https://github.com/kennyheidi/smash-remix-3ds/releases/download/v1.0/rom.patch), the data of the added fighters and stages.
 
+## NOTICE
+
+
+IF YOU HAVE A MOD INVOLVED AND THIS AND DO NOT WANT TO HAVE IT INCLUDED EVEN THOUGH ITS PUBLIC PLEASE EMAIL ME AT HELENPARKER579@GMAIL.COM I WILL REMOVE WHAT EVER IS WANTED AS LONG AS THERE IS PROOF THAT YOU OWN IT OR ARE THE ORIGNAL CREATOR AND THE PROJECT DIDNT ORIGINATE FROM AI.
 ## Licences
 
 This repository gives no blanket licence. Each part keeps its own: see [3ds/licenses](3ds/licenses) and [CREDITS.md](CREDITS.md). BattleShip's port code is MIT; the decompilation has no licence; the SM64 3DS graphics backend, which this port adapts, allows source redistribution but **not binary redistribution**. Characters, names, music and artwork belong to their owners.
