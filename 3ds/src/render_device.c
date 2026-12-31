@@ -57,6 +57,24 @@ void nativeRenderBegin(void) {
 }
 void nativeRenderCapture(void) {
     native_perf_render.render_total_ms=(svcGetSystemTick()-renderStart)*(1000.0f/SYSCLOCK_ARM11);
+#ifdef SSB_BENCH
+    {   /* SSB64_VIDEO=first,last: every top-screen frame between them, raw 400x240 RGB, in one file. */
+        static int first=-1,last=-1;static FILE* video;
+        if(first<0){const char* v=getenv("SSB64_VIDEO");if(!v||sscanf(v,"%d,%d",&first,&last)!=2)first=last=0;}
+        if(last&&(int)ssb_frame_count>=first&&(int)ssb_frame_count<=last){
+            static u8 image[400*240*3];
+            C3D_FrameSync();GSPGPU_InvalidateDataCache(captureBuffer[0],400*240*3);
+            if(!video){video=fopen(SSB_DATA_DIR "/video.rgb","wb");port_log("VIDEO starts at frame %u\n",ssb_frame_count);}
+            for(int y=0;y<240;y++)for(int x=0;x<400;x++){
+                const u8* p=captureBuffer[0]+(x*240+239-y)*3;u8* q=image+(y*400+x)*3;
+                q[0]=p[2];q[1]=p[1];q[2]=p[0];
+            }
+            if(video)fwrite(image,1,sizeof(image),video);
+        }
+        else if(video){fclose(video);video=NULL;first=last=0;}
+        if(last)return;
+    }
+#endif
     if(native_test_no_capture&&!native_capture_requested)return;
     if(ssb_frame_count!=30&&ssb_frame_count!=120&&ssb_frame_count!=360&&ssb_frame_count%300!=290&&!native_capture_requested)return;
     native_capture_requested=0;C3D_FrameSync();

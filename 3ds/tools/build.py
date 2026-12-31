@@ -42,6 +42,7 @@ def prepare():
                         ('companies', ['-paragraphFont'])]:
         run([sys.executable, UPSTREAM/'tools/creditsTextConverter.py',
              *flags, name+'.credits.us.txt'], cwd=DECOMP/'src/credits', capture_output=True)
+    if (UPSTREAM/'tools/gen_remix_credits.py').exists():run([sys.executable, UPSTREAM/'tools/gen_remix_credits.py'], capture_output=True)
 
 def sources():
     dirs = 'credits ef ft gm gr if it lb mn mp mv sc sys wp'.split()
@@ -63,7 +64,7 @@ def game_flags():
             '-fno-strict-aliasing', '-fwrapv', '-ffp-contract=off',
             '-fno-builtin-sinf', '-fno-builtin-cosf',
             '-ffunction-sections', '-fdata-sections',
-            '-DREGION_US=1', '-DVERSION_US=1', '-DNON_MATCHING=1',
+            '-DREGION_US=1', '-DVERSION_US=1', '-DREGION_REMIX=1', '-DVERSION_REMIX=1', '-DNON_MATCHING=1',
             '-DNON_EQUIVALENT=1', '-DAVOID_UB=1', '-DPORT=1',
             '-DF3DEX_GBI_2=1', '-D_LANGUAGE_C', '-DN_MICRO=1',
             '-D__3DS__', '-D_USE_MATH_DEFINES',

@@ -1,4 +1,4 @@
-# Native Smash 64 development build. Assets are included in RomFS.
+# Native Smash Remix build. Assets are included in RomFS.
 BasicInfo:
   Title: Smash64
   ProductCode: CTR-P-SS64
@@ -25,7 +25,8 @@ AccessControlInfo:
    - DirectSdmcWrite
   MemoryType: Application
   SystemMode: 64MB
-  SystemModeExt: 124MB
+  # New 3DS extended memory mode.
+  SystemModeExt: 178MB
   CpuSpeed: 804MHz
   EnableL2Cache: true
   CanAccessCore2: true

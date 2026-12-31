@@ -26,7 +26,7 @@ def main():
     for profile in (OUTPUTS if args.profile=='both' else [args.profile]):
         run('build_runtime.py','--release','--profile',profile)
         run('package.py','--variant','release','--profile',profile);run('verify_package.py','--profile',profile)
-        stem='smash64-unlocked' if profile=='unlocked' else 'smash64'
+        stem='smashremix-unlocked' if profile=='unlocked' else 'smashremix'
         shutil.copy2(root/'build/package'/profile/(stem+'.cia'),target/OUTPUTS[profile])
         print('Ready to install with FBI:',target/OUTPUTS[profile])
 if __name__=='__main__':main()

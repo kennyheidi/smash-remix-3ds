@@ -56,6 +56,9 @@ static void player(NativeBottomPlayer* p,const SCPlayerData* q,unsigned slot,uns
     p->level=q->level;p->ready=1;p->falls=q->falls;p->score=q->score;
     p->kos=q->score;
 }
+unsigned nativeBottomDefaultOverlay(void){
+    return gSCManagerSceneData.scene_curr==nSCKindExplain?BOTTOM_GUIDE:0;
+}
 void nativeBottomSnapshot(NativeBottomState* s){
     unsigned sc=gSCManagerSceneData.scene_curr;
     memset(s,0,sizeof(*s));s->scene=sc;s->stage=~0u;

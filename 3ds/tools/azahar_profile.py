@@ -95,7 +95,7 @@ def main():
     text = re.sub(r'(?m)^gdbstub_port=\d+$', f'gdbstub_port={args.port}', text)
     text = re.sub(r'(?m)^frame_limit=\d+$', 'frame_limit=0', text)
     config.write_text(text)
-    data = user/'sdmc/3ds/ssb64'
+    data = user/'sdmc/3ds/smashremix'
     data.mkdir(parents=True, exist_ok=True)
     (data/'bench.txt').write_text(f'{args.scene} {args.stage} {args.fkind} 0 -1 0\n')
     for name in ('test-input.txt', 'save.bin', 'save.bak'):

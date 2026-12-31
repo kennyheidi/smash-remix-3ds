@@ -38,7 +38,8 @@ static void nativePrepareTile(int unit){
     pc=replace_function(pc,'gfx_dp_load_block','''    SUPPORT_CHECK(tile<8&&uls==0&&ult==0);
     unsigned bytes=((lrs+1)*(4u<<rdp.texture_to_load.siz)+7)/8;
     nativeFixTexture(rdp.texture_to_load.addr,bytes);
-    nativeTmemWrite(rdp.tile_tmem[tile]*8,rdp.texture_to_load.addr,bytes);''')
+    nativeTmemWrite(rdp.tile_tmem[tile]*8,rdp.texture_to_load.addr,bytes);
+    nativeFixRamImageCopy(rdp.tmem+rdp.tile_tmem[tile]*8,rdp.texture_to_load.addr,bytes);''')
     pc=replace_function(pc,'gfx_dp_load_tile','''    SUPPORT_CHECK(tile<8&&lrs>=uls&&lrt>=ult);
     unsigned bits=4u<<rdp.texture_to_load.siz,x=uls>>2,y=ult>>2;
     unsigned w=((lrs-uls)>>2)+1,h=((lrt-ult)>>2)+1;
@@ -47,7 +48,10 @@ static void nativePrepareTile(int unit){
     unsigned offset=y*stride+x*bits/8,target=rdp.tile_tmem[tile]*8;
     SUPPORT_CHECK(pitch>=rowbytes&&target+pitch*h<=4096&&!((x*bits)&7));
     nativeFixTexture(rdp.texture_to_load.addr,offset+(h-1)*stride+rowbytes);
-    for(unsigned row=0;row<h;row++)nativeTmemWrite(target+row*pitch,rdp.texture_to_load.addr+offset+row*stride,rowbytes);''')
+    for(unsigned row=0;row<h;row++){
+        nativeTmemWrite(target+row*pitch,rdp.texture_to_load.addr+offset+row*stride,rowbytes);
+        nativeFixRamImageCopy(rdp.tmem+target+row*pitch,rdp.texture_to_load.addr+offset+row*stride,rowbytes);
+    }''')
     pc=replace_function(pc,'gfx_dp_set_tile','''    SUPPORT_CHECK(tile<8);
     struct NativeTile* t=&rdp.tiles[tile];
     if(!masks)cms=G_TX_CLAMP;if(!maskt)cmt=G_TX_CLAMP;

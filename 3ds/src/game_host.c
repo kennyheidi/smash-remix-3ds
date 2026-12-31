@@ -3,6 +3,7 @@
 #include <sys/scheduler.h>
 #include <sc/scene.h>
 #include <mn/menu.h>
+#include <ft/fighter.h>
 #include "coroutine.h"
 #include "port_watchdog.h"
 #include "native_perf.h"
@@ -10,8 +11,10 @@
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <stdbool.h>
 
 extern uint64_t native_time_ticks(void);
+extern bool native_test_second_pad(uint16_t*,int8_t*,int8_t*);
 extern void native_read_pad(uint16_t*,int8_t*,int8_t*);
 extern void syMainLoop(void);
 extern void port_vi_simulate_vblank(void);
@@ -20,6 +23,11 @@ extern void port_log(const char*,...);
 extern void port_stats(const char*,...);
 extern void native_submit_display_list(void*);
 extern void port_fighter_seed_vanilla(void);
+extern int remix_ram_image_load(void);
+extern int port_remix_roster_load(void);
+extern int remix_toggles_init(void);
+extern void remix_panel_init(void);
+extern void remix_training_init(void);
 
 volatile uint32_t ssb_frame_count,ssb_display_lists;
 volatile int ssb_active_thread;
@@ -51,7 +59,14 @@ void port_submit_display_list(void* dl) {
 }
 static void boot(void* unused) {syMainLoop();}
 void ssb_game_init(void) {
+    extern void nativeEventsInit(void);
+    nativeEventsInit();
     port_fighter_seed_vanilla();
+    port_log("Remix ram image: %d\n", remix_ram_image_load());
+    port_log("Remix roster: %d\n", port_remix_roster_load());
+    port_log("Remix toggles: %d\n", remix_toggles_init());
+    remix_panel_init();
+    remix_training_init();
     port_coroutine_init_main();
     PortCoroutine* co=port_coroutine_create(boot,0,1024*1024);
     if(!co)abort();
@@ -131,10 +146,12 @@ s32 osContStartReadData(OSMesgQueue*q) {return osSendMesg(q,0,OS_MESG_NOBLOCK);}
 /* Character selection chooses costumes with the four N64 C buttons. The 3DS
  * has no C buttons in that position, so the D-pad stands in for them there:
  * up, right, down and left pick costumes 1-4 as C-up/right/down/left did.
- * The D-pad has no other use on these screens. */
+ * Only over Tifa, with her token in hand, does it reach the game: it picks her voice. */
+extern s32 gMNRemixVariantIsVoiceDpad;
 static u16 costumeButtons(u16 b) {
     s32 scene=gSCManagerSceneData.scene_curr;
     if(scene<nSCKindPlayersVS||scene>nSCKind1PBonus2Players)return b;
+    if(gMNRemixVariantIsVoiceDpad)return b&(b&U_JPAD?~L_TRIG:~0);
     u16 c=0;
     if(b&U_JPAD){c|=U_CBUTTONS;b&=~L_TRIG;} /* D-pad up is also the taunt (L) */
     if(b&R_JPAD)c|=R_CBUTTONS;
@@ -147,6 +164,9 @@ void osContGetReadData(OSContPad* pad) {
     native_read_pad(&pad[0].button,&pad[0].stick_x,&pad[0].stick_y);
     pad[0].button=costumeButtons(pad[0].button);
     for(int i=1;i<4;i++)pad[i].errno=CONT_NO_RESPONSE_ERROR;
+#ifdef SSB_BENCH
+    if(native_test_second_pad(&pad[1].button,&pad[1].stick_x,&pad[1].stick_y))pad[1].errno=0;
+#endif
 }
 s32 osMotorInit(OSMesgQueue*q,OSPfs*p,int channel) {return PFS_ERR_NOPACK;}
 s32 __osMotorAccess(OSPfs*p,s32 flag) {return PFS_ERR_NOPACK;}

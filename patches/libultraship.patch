@@ -1,0 +1,29 @@
+diff --git a/src/fast/Fast3dWindow.cpp b/src/fast/Fast3dWindow.cpp
+index 42971d7..9059ed6 100644
+--- a/src/fast/Fast3dWindow.cpp
++++ b/src/fast/Fast3dWindow.cpp
+@@ -56,6 +56,10 @@ Fast3dWindow::Fast3dWindow() : Fast3dWindow(std::vector<std::shared_ptr<Ship::Gu
+ 
+ Fast3dWindow::~Fast3dWindow() {
+     SPDLOG_DEBUG("destruct fast3dwindow");
++    // Before the window goes: ImGui's SDL and OpenGL parts free cursors and textures that belong to it.
++    if (auto gui = GetGui()) {
++        gui->ShutDownImGui(this);
++    }
+     mInterpreter->Destroy();
+     delete mRenderingApi;
+     delete mWindowManagerApi;
+diff --git a/src/ship/window/gui/Gui.cpp b/src/ship/window/gui/Gui.cpp
+index ca7360b..6656bd1 100644
+--- a/src/ship/window/gui/Gui.cpp
++++ b/src/ship/window/gui/Gui.cpp
+@@ -194,6 +194,9 @@ void Gui::ImGuiWMInit() {
+ }
+ 
+ void Gui::ShutDownImGui(Ship::Window* window) {
++    if (ImGui::GetCurrentContext() == nullptr) {
++        return; // already done
++    }
+     switch (window->GetWindowBackend()) {
+ #ifdef ENABLE_OPENGL
+         case WindowBackend::FAST3D_SDL_OPENGL:

@@ -5,7 +5,7 @@ import struct
 import argparse
 import subprocess
 from build import OUT,BIN
-from package import PROFILES,TITLE_VERSION,title_id
+from package import PROFILES,TITLE_VERSION,MEMORY_MB,title_id
 # Super Smash Bros. for Nintendo 3DS (JP/US/EU). A port must never install
 # over it or share its save data.
 RETAIL_SMASH_3DS={0x00040000000B8B00,0x00040000000EDF00,0x00040000000EE000}
@@ -35,9 +35,10 @@ def blz(data):
     return bytes(out)
 
 def main():
-    ap=argparse.ArgumentParser();ap.add_argument('--profile',choices=list(PROFILES),default='fresh');args=ap.parse_args()
+    ap=argparse.ArgumentParser();ap.add_argument('--profile',choices=list(PROFILES),default='fresh');ap.add_argument('--ask-rom',action='store_true');args=ap.parse_args()
+    root=OUT/('romfs-ask' if args.ask_rom else 'romfs')
     stem=PROFILES[args.profile]['stem']
-    folder=OUT/'package'/args.profile;raw=(folder/(stem+'.cia')).read_bytes()
+    folder=OUT/'package'/(args.profile+('-ask' if args.ask_rom else ''));raw=(folder/(stem+'.cia')).read_bytes()
     hdr,_,_,cert,ticketSize,tmdSize,metaSize,size=struct.unpack_from('<IHHIIIIQ',raw)
     assert hdr==0x2020 and raw[0x20]==0x80
     tp=align(hdr)+align(cert);mp=tp+align(ticketSize);cp=mp+align(tmdSize)
@@ -59,7 +60,10 @@ def main():
     for off in (0x108,0x118,0x3c8,0x400,0x800):assert struct.unpack_from('<Q',content,off)[0]==title
     assert content[0x18c]==2 and content[0x18f]&4
     exhdr=content[0x200:0x600];assert sha(exhdr)==content[0x160:0x180]
-    assert exhdr[0x20c:0x210]==bytes([3,1,4,48])
+    # flag1=L2+804MHz, flag2=SystemModeExt 178MB (HOME reboots on exit), flag0=SystemMode, priority 16+32
+    old=args.profile=='old3ds'
+    # old 3DS: none of the New 3DS flags, SystemMode 80MB
+    assert exhdr[0x20c:0x210]==(bytes([0,0,0x34,48]) if old else bytes([3,2,4,48])),exhdr[0x20c:0x210].hex()
     offset,pages,hashed=struct.unpack_from('<III',content,0x1a0)
     exefs=content[offset*512:(offset+pages)*512]
     assert sha(exefs[:hashed*512])==content[0x1c0:0x1e0]
@@ -73,6 +77,8 @@ def main():
     assert set(files)=={'.code','icon','banner','logo'}
     assert len(files['logo'])==8192 and files['logo'][0]==0x11
     for key,suffix in [('icon','smdh'),('banner','bin')]:assert files[key]==(folder/(key+'.'+suffix)).read_bytes()
+    smdh_flags=struct.unpack_from('<I',files['icon'],0x2028)[0]
+    assert bool(smdh_flags & (1<<12))!=old,hex(smdh_flags)  # New 3DS exclusive HOME flag
     elf=(folder/'ssb64-package.elf').read_bytes();assert elf[:6]==b'\x7fELF\x01\x01'
     phoff=u32(elf,28);phentsize,phnum=struct.unpack_from('<HH',elf,42)
     loads=[struct.unpack_from('<8I',elf,phoff+i*phentsize) for i in range(phnum)]
@@ -99,12 +105,12 @@ def main():
             _,nextFile,dataOff,dataSize,_,nameSize=struct.unpack_from('<IIQQII',romfs,f)
             fn=romfs[f+32:f+32+nameSize].decode('utf-16le');key=path+'/'+fn if path else fn
             start=level3+h[9]+dataOff;data=romfs[start:start+dataSize]
-            assert data==(OUT/'romfs'/key).read_bytes(),key
+            assert data==(root/key).read_bytes(),key
             packaged[key]=len(data);file=nextFile
         if child!=0xffffffff:visit(child,path)
         if sibling!=0xffffffff:visit(sibling,parent)
     visit(0,'')
-    expected={p.relative_to(OUT/'romfs').as_posix() for p in (OUT/'romfs').rglob('*') if p.is_file()}
+    expected={p.relative_to(root).as_posix() for p in root.rglob('*') if p.is_file()}
     assert set(packaged)==expected and not any(k.endswith(('.z64','.cdc')) for k in packaged)
     metadata=json.loads((folder/'package.json').read_text())
     defaults={}
@@ -113,13 +119,14 @@ def main():
         symbols={parts[2]:int(parts[0],16) for line in raw_symbols.splitlines() if len(parts:=line.split())==3 and all(c in '0123456789abcdefABCDEF' for c in parts[0])}
         wanted={'ssb_test_frame_limit':0,'ssb_test_inputs':0,'ssb_test_logging':0,'ssb_test_metrics':0,'ssb_test_boot_gate':1,'native_test_no_capture':1,'native_test_slider':0xbf800000,'ssb_test_single_stage':0xffffffff,'ssb_test_start_scene':0xffffffff}
         wanted.update(native_test_bottom_disabled=0,native_bottom_page=0,native_test_touch=0,native_widescreen=0,native_test_magnifier_capture=0,native_test_dump_textures=0,native_capture_requested=0,native_test_uncached_state=0)
-        wanted.update(native_test_cstick_active=0,native_test_cstick_x=0,native_test_cstick_y=0,native_tap_jump_disabled=0,native_cstick_enabled=0)
+        wanted.update(native_test_cstick_active=0,native_test_cstick_x=0,native_test_cstick_y=0,native_tap_jump_disabled=0,native_cstick_mode=0)
         for name,value in wanted.items():
             address=symbols[name];segment=next(p for p in loads if p[2]<=address< p[2]+p[5])
             offset=address-segment[2]
             actual=u32(elf,segment[1]+offset) if offset+4<=segment[4] else 0
             assert actual==value,(name,hex(actual),hex(value));defaults[name]=hex(actual)
-    result=dict(development_only=metadata['development_only'],startup_defaults=defaults,title_id=f'{title:016x}',title_version=title_version,cpu_mhz=804,l2=True,memory_mb=124,
+    result=dict(development_only=metadata['development_only'],startup_defaults=defaults,title_id=f'{title:016x}',title_version=title_version,cpu_mhz=268 if old else 804,l2=not old,memory_mb=80 if old else MEMORY_MB,
+        n3ds_exclusive=not old,reboot_on_exit=True,
         executable_bytes_verified=len(code),assets_verified=packaged,sha256=sha(raw).hex())
     (folder/'verified.json').write_text(json.dumps(result,indent=2)+'\n');print(json.dumps(result,indent=2))
 

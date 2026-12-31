@@ -3,7 +3,7 @@ import struct
 from build import ROOT
 def main():
     pack=(ROOT/'assets/reloc.pak').read_bytes();assert pack[:8]==b'SSB3DPAK'
-    version,count=struct.unpack_from('<II',pack,8);assert version==1 and count==2132
+    version,count=struct.unpack_from('<II',pack,8);assert version==1 and count>=5455
     offsets=[0];deps=bytearray()
     for i in range(count):
         start,size,n,*_=struct.unpack_from('<IIIHHI',pack,16+i*20)

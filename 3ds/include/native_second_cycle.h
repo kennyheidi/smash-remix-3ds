@@ -3,7 +3,7 @@ int native_second_needs_shade;
 void nativeSetSecondCycle(uint32_t a,uint32_t b,uint32_t mode,uint32_t env,uint32_t prim) {
     nativeCycleWords[0]=a;nativeCycleWords[1]=b;nativeCycleMode=mode;nativeCycleEnv=env;
     nativeCyclePrim=prim;
-    native_second_needs_shade=((mode>>20)&3)==1&&((a&31)==4||(a&31)==12);
+    native_second_needs_shade=((mode>>20)&3)==1&&(a&31)==4;
 }
 static void nativeApplyFirstCycle(bool useAlpha,unsigned inputs) {
     uint32_t w0=nativeCycleWords[0],w1=nativeCycleWords[1];
@@ -24,6 +24,10 @@ static void nativeApplyFirstCycle(bool useAlpha,unsigned inputs) {
             if(aa==1&&ab==7&&ac==3&&ad==7){
                 C3D_TexEnvFunc(e1,C3D_Alpha,GPU_MODULATE);
                 C3D_TexEnvSrc(e1,C3D_Alpha,GPU_TEXTURE0,GPU_CONSTANT,GPU_CONSTANT);
+            }else if(aa==1&&ab==7&&ac==4&&ad==7){
+                /* Hitbox and hurtbox display. */
+                C3D_TexEnvFunc(e1,C3D_Alpha,GPU_MODULATE);
+                C3D_TexEnvSrc(e1,C3D_Alpha,GPU_TEXTURE0,GPU_PRIMARY_COLOR,GPU_CONSTANT);
             }else if((aa==ab||ac==7)&&ad==1){
                 C3D_TexEnvFunc(e1,C3D_Alpha,GPU_REPLACE);
                 C3D_TexEnvSrc(e1,C3D_Alpha,GPU_TEXTURE0,GPU_CONSTANT,GPU_CONSTANT);
@@ -48,8 +52,9 @@ static void nativeApplySecondCycle(void) {
         C3D_TexEnvFunc(e,C3D_RGB,GPU_MODULATE);
         C3D_TexEnvSrc(e,C3D_RGB,GPU_PREVIOUS,GPU_PRIMARY_COLOR,GPU_CONSTANT);
     } else if(a==5&&b==0&&c==12&&d==0){
+        /* Fades to the environment color by its own alpha: the flash of an item, off at zero. */
         C3D_TexEnvFunc(e,C3D_RGB,GPU_INTERPOLATE);
-        C3D_TexEnvSrc(e,C3D_RGB,GPU_CONSTANT,GPU_PREVIOUS,GPU_PRIMARY_COLOR);
+        C3D_TexEnvSrc(e,C3D_RGB,GPU_CONSTANT,GPU_PREVIOUS,GPU_CONSTANT);
         C3D_TexEnvOpRgb(e,GPU_TEVOP_RGB_SRC_COLOR,GPU_TEVOP_RGB_SRC_COLOR,GPU_TEVOP_RGB_SRC_ALPHA);
     } else if(!((a==b||c==31)&&d==0)){
         port_log("Unsupported second RGB cycle %08x %08x\n",w0,w1);abort();

@@ -18,5 +18,11 @@ template<class... T> inline void warn(const char* fmt, const T&... args) {
 template<class... T> inline void info(const char* fmt, const T&... args) {
     port_log("INFO %s", fmt); (value(args), ...); port_log("\n");
 }
+template<class... T> inline void critical(const char* fmt, const T&... args) {
+    port_log("CRITICAL %s", fmt); (value(args), ...); port_log("\n");
+}
+template<class... T> inline void trace(const char*, const T&...) {}
 template<class... T> inline void debug(const char*, const T&...) {}
+struct LoggerShim { void flush() {} };
+inline LoggerShim* default_logger() { static LoggerShim l; return &l; }
 }

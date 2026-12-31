@@ -1,5 +1,8 @@
 #include "native_assets.h"
+#include "native_data.h"
 #include "native_perf.h"
+#include "native_old3ds.h"
+#include "resource/RelocFileTable.remix.h"
 #include <array>
 #include <cstdio>
 #include <cstdlib>
@@ -7,7 +10,7 @@
 
 extern "C" void port_log(const char*, ...);
 namespace {
-constexpr size_t FileCount=2132;
+constexpr size_t FileCount=RELOC_FILE_COUNT;
 struct Entry { uint32_t offset,size,deps; uint16_t internal,external; uint32_t reserved; };
 static_assert(sizeof(Entry)==20);
 std::array<Entry,FileCount> assetIndex;
@@ -31,13 +34,13 @@ bool packReady;
 }
 void openPack() {
     if(packReady) return;
-    pack=std::fopen("romfs:/reloc.pak","rb");
-    if(!pack) fail("cannot open romfs:/reloc.pak");
+    pack=nativeOpenData("reloc.pak");
+    if(!pack) fail("cannot open reloc.pak");
     uint32_t header[4];
     if(std::fread(header,1,16,pack)!=16 || std::memcmp(header,"SSB3DPAK",8)
        || header[2]!=1 || header[3]!=FileCount) fail("invalid asset pack header");
     if(std::fread(assetIndex.data(),sizeof(Entry),FileCount,pack)!=FileCount) fail("truncated asset pack index");
-    FILE* index=std::fopen("romfs:/reloc-deps.bin","rb");
+    FILE* index=nativeOpenData("reloc-deps.bin");
     uint32_t meta[4];
     if(!index||std::fread(meta,1,16,index)!=16||std::memcmp(meta,"SSB3DIDX",8)||meta[2]!=FileCount||meta[3]>65536)
         fail("invalid dependency index");
@@ -52,11 +55,11 @@ void openPack() {
     // here so stage changes never wait for many small SD requests. Load once
     // before gameplay; allocation failure safely retains the bounded file cache.
     if(std::fseek(pack,0,SEEK_END))fail("pack length seek failed");
-    long length=std::ftell(pack);if(length<16||length>32*1024*1024)fail("invalid pack length");
+    long length=std::ftell(pack);if(length<16||length>256*1024*1024)fail("invalid pack length");
     packBytes=(size_t)length;
     for(const auto& e:assetIndex)if(e.offset>packBytes||e.size>packBytes-e.offset||e.deps*2>packBytes-e.offset-e.size)
         fail("pack entry outside payload");
-    residentPack=(uint8_t*)std::malloc(packBytes);
+    residentPack=packBytes<=24*1024*1024?(uint8_t*)std::malloc(packBytes):nullptr;
     if(residentPack){
         std::rewind(pack);
         if(std::fread(residentPack,1,packBytes,pack)!=packBytes)fail("truncated resident pack");
@@ -104,15 +107,42 @@ std::shared_ptr<RelocFile> nativeLoadReloc(uint32_t id) {
 }
 std::shared_ptr<std::vector<uint8_t>> nativeLoadBlob(const std::string& name) {
     if(name.find("..")!=std::string::npos) fail("invalid blob path");
-    std::string path="romfs:/"+name+".bin";
-    FILE* f=std::fopen(path.c_str(),"rb");
+    std::string path=name+".bin";
+    FILE* f=nativeOpenData(path.c_str());
     if(!f) {port_log("Missing blob: %s\n",path.c_str()); fail("cannot open blob");}
     if(std::fseek(f,0,SEEK_END)) fail("blob seek failed");
     long size=std::ftell(f);
-    if(size<0 || size>16*1024*1024) fail("invalid blob size");
+    if(size<0 || size>32*1024*1024) fail("invalid blob size");
     std::rewind(f);
     auto data=std::make_shared<std::vector<uint8_t>>(size);
     if(std::fread(data->data(),1,size,f)!=(size_t)size) fail("truncated blob");
     std::fclose(f);
     return data;
+}
+extern "C" void* nativeAllocStorage(size_t);
+extern "C" void nativeFreeStorage(void*);
+NativeStorage nativeLoadStorage(const std::string& name) {
+    if(name.find("..")!=std::string::npos) fail("invalid blob path");
+    std::string path=name+".bin";
+    FILE* f=nativeOpenData(path.c_str());
+    if(!f) {port_log("Missing blob: %s\n",path.c_str()); fail("cannot open blob");}
+    if(std::fseek(f,0,SEEK_END)) fail("blob seek failed");
+    long size=std::ftell(f);
+    if(size<0 || size>32*1024*1024) fail("invalid blob size");
+    NativeStorage out{};out.size=(size_t)size;
+    if(native_low_memory){
+        std::fclose(f);out.data=nativeSampleOpen(path.c_str(),out.size);
+        out.owner=std::shared_ptr<void>(out.data,[](void*){});return out;
+    }
+    std::rewind(f);
+    if(auto* linear=(uint8_t*)nativeAllocStorage(out.size)){
+        out.owner=std::shared_ptr<void>(linear,nativeFreeStorage);out.data=linear;
+        port_log("STORAGE %s in linear memory (%u bytes)\n",name.c_str(),(unsigned)size);
+    }else{
+        out.owner=std::shared_ptr<void>(std::malloc(out.size),std::free);out.data=(uint8_t*)out.owner.get();
+        if(!out.data)fail("blob allocation failed");
+    }
+    if(std::fread(out.data,1,size,f)!=(size_t)size) fail("truncated blob");
+    std::fclose(f);
+    return out;
 }

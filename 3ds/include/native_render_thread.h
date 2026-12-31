@@ -11,3 +11,5 @@ void nativeRenderWait(void);
 void nativeRenderIdle(void);
 void nativeRenderTranslated(void);
 void nativeRenderStop(void);
+/* True when the caller is the display-list thread. Exit must not join itself. */
+int nativeRenderIsCurrent(void);

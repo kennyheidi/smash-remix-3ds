@@ -7,25 +7,72 @@ import struct
 import argparse
 import os
 from build import ROOT,UPSTREAM,ARM,SDK,BIN,OUT,ARCH,GCC_VERSION,tool,run,game_flags
+from work_paths import WORKSPACE
 
-def main():
-    ap=argparse.ArgumentParser();ap.add_argument('--render',action='store_true');ap.add_argument('--release',action='store_true');ap.add_argument('--bench',action='store_true');ap.add_argument('--profile',choices=['fresh','unlocked'],default='fresh');args=ap.parse_args()
-    if args.bench:args.release=True
-    if args.release:args.render=True
+def install_extras():
+    """Put the added fighters, their voices and the added stage into the cooked data."""
+    if (WORKSPACE / 'pichu-patch/extra_characters/Pichu').is_dir():
+        from install_pichu import main as install_pichu
+        install_pichu()
+    from fix_piano_black import fix_piano_black
+    fix_piano_black()
+    from install_yzelda import main as install_yzelda
+    install_yzelda()
+    from install_robert import main as install_robert
+    install_robert()
+    from install_robert_moves import main as install_robert_moves
+    install_robert_moves()
+    from robert_costumes import main as install_robert_costumes
+    install_robert_costumes()
+    from robert_names import main as install_robert_names
+    install_robert_names()
+    from robert_emblem import main as install_robert_emblem
+    install_robert_emblem()
+    if (WORKSPACE / 'pichu-patch/extra_characters/Pichu').is_dir():
+        from install_pichu_extras import main as install_pichu_extras
+        install_pichu_extras()
+    from install_cloud import main as install_cloud
+    install_cloud()
+    from install_tifa import main as install_tifa
+    install_tifa()
+    from install_gex import main as install_gex
+    install_gex()
+    from install_channel_stage import main as install_channel_stage
+    install_channel_stage()
+    from install_brian import main as install_brian
+    install_brian()
+    from install_shantae import main as install_shantae
+    install_shantae()
+    from fit_sizes import main as fit_sizes
+    fit_sizes()
+    # Robert's move restore rewrites the RAM image, so the EXTRA light-spark
+    # graphics have to be appended again after that restore.
+    from install_yzelda import append_extra_gfx, ROM
+    ram_path = ROOT / 'assets' / 'remix' / 'ram_image.bin'
+    ram_path.write_bytes(append_extra_gfx(ram_path.read_bytes(), ROM.read_bytes()))
+    # Bottom-screen portraits are decoded from reloc.pak, so this has to run
+    # after Pichu's, Young Zelda's, Robert's, and Cloud's portrait sprites are appended.
     from prepare_bottom_assets import main as prepare_bottom
     prepare_bottom()
+
+def main():
+    ap=argparse.ArgumentParser();ap.add_argument('--render',action='store_true');ap.add_argument('--release',action='store_true');ap.add_argument('--bench',action='store_true');ap.add_argument('--profile',choices=['fresh','unlocked','cooptest'],default='fresh');args=ap.parse_args()
+    if args.bench:args.release=True
+    if args.release:args.render=True
+    from prepare_new3ds_prompts import main as prepare_prompts
+    prepare_prompts()
     from prepare_reloc_index import main as prepare_index
     prepare_index()
     variant='bench' if args.bench else 'release' if args.release else 'graphics' if args.render else 'bringup'
     if args.profile=='unlocked':variant+='-unlocked'
-    profile=['-DSSB_PROFILE_UNLOCKED','-DSSB_DATA_DIR="sdmc:/3ds/ssb64-unlocked"'] if args.profile=='unlocked' else []
+    profile=['-DSSB_PROFILE_UNLOCKED','-DSSB_DATA_DIR="sdmc:/3ds/smashremix-unlocked"'] if args.profile=='unlocked' else ['-DSSB_COOP_TEST','-DSSB_DATA_DIR="sdmc:/3ds/smashremix-coop"'] if args.profile=='cooptest' else []
     out=OUT/variant;out.mkdir(parents=True,exist_ok=True)
     objects=[]
-    sources=[ROOT/'src/game_host.c',ROOT/'src/vanilla_policy.c',ROOT/'src/coroutine.c',ROOT/'src/platform_3ds.c',ROOT/'src/performance.c',ROOT/'src/save_layout_check.c',ROOT/'src/stereo_camera.c']
+    sources=[ROOT/'src/game_host.c',ROOT/'src/vanilla_policy.c',ROOT/'src/coroutine.c',ROOT/'src/platform_3ds.c',ROOT/'src/performance.c',ROOT/'src/save_layout_check.c',ROOT/'src/stereo_camera.c',ROOT/'src/remix_port_stubs.c',ROOT/'src/heaps_3ds.c',ROOT/'src/sample_stream.c']
     sources += [ROOT/'src/display_settings.c',ROOT/'src/io_worker.c']
     if args.bench:sources.append(ROOT/'src/bench_wraps.c')
-    sources += [ROOT/'src/audio_pace.c',ROOT/'src/control_settings.c',ROOT/'src/control_input.c',ROOT/'src/control_game.c']
-    sources += [ROOT/'src/bottom_game.c',ROOT/'src/bottom_draw.c',ROOT/'src/bottom_3ds.c',ROOT/'src/wallpaper.c']
+    sources += [ROOT/'src/audio_pace.c',ROOT/'src/control_settings.c',ROOT/'src/control_input.c',ROOT/'src/control_game.c',ROOT/'src/robert_taunt.c',ROOT/'src/extra_fgm.c']
+    sources += [ROOT/'src/bottom_game.c',ROOT/'src/bottom_draw.c',ROOT/'src/bottom_3ds.c',ROOT/'src/prompt_3ds.c',ROOT/'src/port_menu_input.c',ROOT/'src/wallpaper.c',ROOT/'src/native_data.c',ROOT/'src/rom_setup.c',ROOT/'src/rom_patch.c',ROOT/'src/vpk0.c']
     if args.render:
         from prepare_render import main as prepare
         prepare()
@@ -41,7 +88,7 @@ def main():
         else:
             flags=[*ARCH,'-std=gnu11','-O2','-g','-D__3DS__','-DSSB_BRINGUP',
                    '-ffunction-sections','-fdata-sections',
-                   '-fshort-enums' if src.stem in ['platform_3ds','performance','render_device','gfx_citro3d','bottom_3ds','io_worker'] else '-fno-short-enums',
+                   '-fshort-enums' if src.stem in ['platform_3ds','performance','render_device','gfx_citro3d','bottom_3ds','io_worker','heaps_3ds','port_menu_input'] else '-fno-short-enums',
                    '-I'+str(SDK/'libctru/include'),'-I'+str(UPSTREAM/'port'),
                    '-isystem',str(ARM/'arm-none-eabi/include')]
         flags += ['-I'+str(ROOT/'include'),'-I'+str(ROOT/'renderer')]
@@ -72,7 +119,7 @@ def main():
          '--start-group',OUT/'libssb64-game.a',OUT/'libssb64-support.a',
          '-lstdc++',*(['-lcitro3d'] if args.render else []),'-lctru','-lm','-lc','-lsysbase','-lgcc','--end-group',
          gcc/'crtend.o',gcc/'crtn.o','-o',elf]
-    cmd+=['--wrap=abort','--wrap=ftParamUpdatePlayerBattleStats','--wrap=lbCommonDrawSObjAttr']
+    cmd+=['--wrap=abort','--wrap=threadCreate','--wrap=ftParamUpdatePlayerBattleStats','--wrap=lbCommonDrawSObjAttr']
     cmd+=['--wrap=ftCommonAttackLw4CheckInterruptSquat']
     if args.bench:cmd+=['--wrap=lbRelocGetForceExternHeapFile','--wrap=portRelocByteSwapBlob','--wrap=port_aobj_register_halfswapped_range','--wrap=port_aobj_event32_unhalfswap_stream','--wrap=port_aobj_unhalfswap_visit']
     if args.render:cmd+=['--wrap=portResetStructFixups','--wrap=portEvictStructFixupsInRange','--wrap=portTextureCacheDeleteRange']
@@ -80,20 +127,20 @@ def main():
     (out/'link.log').write_text(p.stdout+p.stderr)
     if p.returncode:
         print((p.stdout+p.stderr)[:11000]);return 1
+    # Data unpacked from a release's rom.patch already has everything the installers add.
+    if not (ROOT/'assets/rom.patch').exists():install_extras()
     romfs=OUT/'romfs';romfs.mkdir(parents=True,exist_ok=True)
     for src in (ROOT/'assets').rglob('*'):
-        if src.is_file() and src.suffix in ['.pak','.bin']:
+        if src.is_file() and src.suffix in ['.pak','.bin'] and 'pichu-backup' not in src.parts:
             dst=romfs/src.relative_to(ROOT/'assets');dst.parent.mkdir(parents=True,exist_ok=True)
             if not dst.exists() or dst.stat().st_mtime<src.stat().st_mtime:shutil.copy2(src,dst)
-    metadata=bytearray(0x36c0);metadata[:4]=b'SMDH'
-    for lang in range(16):
-        labels=[(0,('Smash 64: All Unlocked' if args.profile=='unlocked' else 'Smash 64') if args.release else 'SSB64 development'),(0x80,'Native New Nintendo 3DS port' if args.release else 'Engine and renderer validation build'),(0x180,'Decompilation and port contributors')]
-        for offset,text in labels:
-            text=text.encode('utf-16le');base=8+lang*0x200+offset
-            metadata[base:base+len(text)]=text
-    struct.pack_into('<I',metadata,0x2018,0x7fffffff)
-    struct.pack_into('<I',metadata,0x2028,1)
-    smdh=out/'bringup.smdh';smdh.write_bytes(metadata)
+    smdh=out/'bringup.smdh'
+    from home_art import prepare as prepare_home_art
+    prepare_home_art(out,args.profile)
+    short='Smash Remix: All Unlocked' if args.profile=='unlocked' else 'Smash Remix' if args.release else 'SSB64 development'
+    long='Native New Nintendo 3DS port with stereoscopic 3D' if args.release else 'Engine and renderer validation build'
+    run([tool('bannertool'),'makesmdh','-s',short,'-l',long,'-p','Decompilation and port contributors',
+         '-i',out/'icon.png','-o',smdh,'-r','regionfree','-f','visible,allow3d,new3ds,recordusage'])
     run([tool('3dsxtool'),elf,out/('ssb64-'+variant+'.3dsx'),
          '--smdh='+str(smdh),'--romfs='+str(romfs)])
     print('Diagnostic binary:',elf)

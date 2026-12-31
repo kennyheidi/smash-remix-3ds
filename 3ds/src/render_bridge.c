@@ -7,15 +7,33 @@
 #include "gfx_pc.h"
 #include "rsp_platform.h"
 extern void* portRelocTryResolvePointer(uint32_t);
+extern void* portRelocResolveFallbackAddress(uint32_t);
 extern bool portRelocFindContainingFile(const void*,uintptr_t*,size_t*);
+static struct {uintptr_t base,end;} trusted[32];
+static unsigned trustedCount;
+void gfxRegisterTrustedLowVARange(const void *base, size_t size) {
+    uintptr_t b=(uintptr_t)base,e;
+    if(!base||!size)return;
+    e=b+size;
+    for(unsigned i=0;i<trustedCount;i++)if(trusted[i].base==b&&trusted[i].end>=e)return;
+    if(trustedCount==32)return;
+    trusted[trustedCount].base=b;
+    trusted[trustedCount].end=e;
+    trustedCount++;
+}
+static int trustedContains(uintptr_t p) {
+    for(unsigned i=0;i<trustedCount;i++)if(p>=trusted[i].base&&p<trusted[i].end)return 1;
+    return 0;
+}
 extern void port_log(const char*,...);
+extern int remix_ram_image_contains(const void *p);
 extern void nativeRenderInit(void);
 extern void nativeRenderBegin(void);
 extern void nativeRenderCapture(void);
 extern char __text_start,__end__;
 extern void nativeRenderWait(void),nativeRenderIdle(void);
 void* native_current_dl;
-unsigned native_stereo_backdrop;
+unsigned native_stereo_backdrop,native_stereo_hud;
 static uintptr_t segments[16];
 static unsigned dlDepth,dlCommands;
 static struct Range {uintptr_t begin,end;} ranges[4096];
@@ -95,6 +113,152 @@ static void fixAsset(const void* p,unsigned count,unsigned kind){
 }
 void nativeFixVertices(const void* p,unsigned n){fixAsset(p,n,1);}
 void nativeFixTexture(const void* p,unsigned n){fixAsset(p,n,0);}
+static uint16_t tlutColor(const uint8_t *q,unsigned i,int le)
+{
+    const uint8_t *p=q+i*2;
+    return le?(uint16_t)(p[0]|(p[1]<<8)):(uint16_t)((p[0]<<8)|p[1]);
+}
+/* mode 0: bytes as N64 BE 5551. 1: each u16 swapped. 2: each u32 BSWAP32, then BE. */
+static uint16_t tlutColorMode(const uint8_t *q,unsigned i,int mode)
+{
+    unsigned w;
+    if(mode==1)return tlutColor(q,i,1);
+    if(mode!=2)return tlutColor(q,i,0);
+    w=(i*2)&~3u;
+    if((i*2)&2)return (uint16_t)((q[w+1]<<8)|q[w]);
+    return (uint16_t)((q[w+3]<<8)|q[w+2]);
+}
+static int tlutOpaqueCount(const uint8_t *q,int le)
+{
+    uint16_t c0=tlutColor(q,0,le);
+    unsigned alpha1=0,i;
+    if(!c0||(c0&1))return -1;
+    for(i=1;i<16;i++)if(tlutColor(q,i,le)&1)alpha1++;
+    return (int)alpha1;
+}
+/* Color 0 may legally be 0000. A usable LUT still has several opaque,
+ * distinct 5551 entries; CI padding and all-zero gaps do not. */
+static int tlutLooksLikePalette(const uint8_t *q, unsigned bytes)
+{
+    unsigned i,n,opaque_be=0,opaque_le=0,distinct_be=0,distinct_le=0,nonzero=0;
+    uint16_t seen_be[16],seen_le[16];
+    if(!q||bytes<32)return 0;
+    n=bytes/2;if(n>16)n=16;
+    for(i=0;i<32&&i<bytes;i++)if(q[i])nonzero=1;
+    if(!nonzero)return 0;
+    for(i=0;i<n;i++){
+        uint16_t be=tlutColor(q,i,0),le=tlutColor(q,i,1);
+        unsigned j;
+        if(be&1)opaque_be++;
+        if(le&1)opaque_le++;
+        for(j=0;j<distinct_be;j++)if(seen_be[j]==be)break;
+        if(j==distinct_be)seen_be[distinct_be++]=be;
+        for(j=0;j<distinct_le;j++)if(seen_le[j]==le)break;
+        if(j==distinct_le)seen_le[distinct_le++]=le;
+    }
+    return (opaque_be>=8&&distinct_be>=4)||(opaque_le>=8&&distinct_le>=4);
+}
+static int tlutScoreMode(const uint8_t *q,unsigned n,int mode)
+{
+    unsigned i,opaque=0,peach=0,cyan=0;
+    /* Remix fighter palettes often use color 0 as skin, not a transparent
+     * key. Count every 5551 LSB; peach 0xFEA5 vs cyan 0xA5FE is the
+     * intern u16-swap fingerprint (Dr. Mario, Ebisumaru, Mad Piano). */
+    for(i=0;i<n;i++){
+        uint16_t c=tlutColorMode(q,i,mode);
+        if(c&1)opaque++;
+        if(c==0xFEA5||c==0xF5A5||c==0xFCC5||c==0xFE65)peach++;
+        if(c==0xA5FE||c==0xA5F5||c==0xC5FC||c==0x65FE)cyan++;
+    }
+    return (int)opaque+(int)peach*3-(int)cyan*3;
+}
+const void *nativeFixTlutAddress(const void *addr, unsigned bytes)
+{
+    uintptr_t base=0;size_t size=0;
+    const uint8_t *p;
+    uintptr_t off;
+    uint16_t c0be,c0le;
+    if(!addr||bytes<32||!portRelocFindContainingFile(addr,&base,&size))return addr;
+    p=addr;
+    off=(uintptr_t)addr-base;
+    c0be=(uint16_t)((p[0]<<8)|p[1]);
+    c0le=(uint16_t)(p[0]|(p[1]<<8));
+    /* Remix fighter palettes such as Dr. Mario's face LUT start with 0000.
+     * Walking backward from those hits CI index data and paints the face blue. */
+    if(tlutLooksLikePalette(p,bytes))return addr;
+    if(c0be!=0&&c0le!=0)return addr;
+    for(uintptr_t back=16;back<=0x400&&back<=off;back+=16){
+        const uint8_t *q=(const uint8_t*)(base+(off-back));
+        if(tlutOpaqueCount(q,1)>=12||tlutOpaqueCount(q,0)>=12)return q;
+    }
+    return addr;
+}
+/* Fast3D reads TLUTs as N64 BE 5551. Remix character files (Dr. Mario,
+ * Ebisumaru, …) often intern palettes as LE u16s or as pass1 BSWAP32 words
+ * and live outside reloc blobs, so nativeFixTexture never restores them.
+ * Score the LOADTLUT copy as-is, after a u16 swap, and after BSWAP32; apply
+ * a transform only when it beats the others by a clear opaque-LUT margin. */
+void nativeFixTlutEndian(void *palette, unsigned bytes)
+{
+    uint8_t *p=palette;
+    unsigned i,n;
+    int score[3],best,mode,second;
+    static unsigned logged;
+    if(!p||bytes<4)return;
+    n=bytes/2;
+    if(n>64)n=64;
+    score[0]=tlutScoreMode(p,n,0);
+    score[1]=tlutScoreMode(p,n,1);
+    score[2]=(bytes>=8)?tlutScoreMode(p,n,2):-1;
+    best=score[0];mode=0;
+    for(i=1;i<3;i++)if(score[i]>best){best=score[i];mode=(int)i;}
+    second=-1;
+    for(i=0;i<3;i++)if((int)i!=mode&&score[i]>second)second=score[i];
+    if(logged<48){
+        uint32_t sig=(uint32_t)tlutColorMode(p,0,0)<<16|tlutColorMode(p,1,0);
+        static uint32_t seen[48];
+        unsigned k;
+        for(k=0;k<logged;k++)if(seen[k]==sig)break;
+        if(k==logged){
+            seen[logged]=sig;
+            logged++;
+            port_log("TLUT score be=%d u16=%d bswap32=%d best=%d mode=%d n=%u bytes=%u colors=%04x %04x %04x %04x %04x %04x %04x %04x\n",
+                     score[0],score[1],score[2],best,mode,n,bytes,
+                     tlutColorMode(p,0,0),tlutColorMode(p,1,0),tlutColorMode(p,2,0),tlutColorMode(p,3,0),
+                     tlutColorMode(p,4,0),tlutColorMode(p,5,0),tlutColorMode(p,6,0),tlutColorMode(p,7,0));
+        }
+    }
+    /* 16-colour skin LUTs often have fewer than 12 opaque entries. */
+    if(mode==0||best<(int)(n/2)||best<second+2)return;
+    if(mode==1){
+        for(i=0;i+1<bytes;i+=2){
+            uint8_t t=p[i];
+            p[i]=p[i+1];
+            p[i+1]=t;
+        }
+        return;
+    }
+    for(i=0;i+3<bytes;i+=4){
+        uint8_t a=p[i],b=p[i+1];
+        p[i]=p[i+3];p[i+1]=p[i+2];p[i+2]=b;p[i+3]=a;
+    }
+}
+/* ram_image is stored as native u32s (pass1). Copy-restore N64 BE on dest only. */
+void nativeFixRamImageCopy(void *dest, const void *src, unsigned bytes)
+{
+    uint8_t *p=dest;
+    unsigned i;
+    static unsigned logged;
+    if(!dest||!src||bytes<4||!remix_ram_image_contains(src))return;
+    for(i=0;i+3<bytes;i+=4){
+        uint8_t a=p[i],b=p[i+1];
+        p[i]=p[i+3];p[i+1]=p[i+2];p[i+2]=b;p[i+3]=a;
+    }
+    if(logged<16){
+        logged++;
+        port_log("TLUT ram_image copy bytes=%u first=%02x%02x%02x%02x\n",bytes,p[0],p[1],p[2],p[3]);
+    }
+}
 void port_dl_range_register(const void*p,size_t n,const char*l) {
     nativeRenderWait();
     uintptr_t lo=(uintptr_t)p;
@@ -114,13 +278,23 @@ int port_dl_check_addr(uintptr_t p) {
     for(unsigned i=0;i<rangeCount;i++)if(p>=ranges[i].begin&&p+8<=ranges[i].end){cached=ranges[i];return 1;}
     return 0;
 }
+extern int portRelocFindFileIdAndBase(const void*,uintptr_t*);
+static void describe(const char* tag,const void* p){
+    uintptr_t base=(uintptr_t)p;int id=portRelocFindFileIdAndBase(p,&base);
+    const uint32_t* w=p;
+    if(port_dl_check_addr((uintptr_t)p))port_log("GFX %s at %p file=%d offset=0x%lx words=%08lx %08lx\n",tag,p,id,(unsigned long)((uintptr_t)p-base),(unsigned long)w[0],(unsigned long)w[1]);
+}
 static void fail(const char* why,uintptr_t value,const void* cmd) {
+    if(cmd)describe("failure",cmd);
     port_log("GFX FAILURE %s value=%08lx command=%p depth=%u count=%u\n",why,(unsigned long)value,cmd,dlDepth,dlCommands);abort();
 }
 void* nativeResolveGfxAddress(uintptr_t word,const void* command,bool branch) {
     if(!word)return NULL;
+    if(trustedContains(word))return (void*)word;
     void* ptr=portRelocTryResolvePointer(word);
     if(ptr)return ptr;
+    /* Smash Remix display lists may name raw addresses in its RAM image. */
+    if(word>=0x80000000u&&(ptr=portRelocResolveFallbackAddress(word)))return ptr;
     unsigned segment=word>>24;uintptr_t offset=word&0xffffff;
     if(segment==0x0e) {
         if(branch&&segments[segment])return (void*)(segments[segment]+offset);
@@ -136,7 +310,7 @@ void nativeSetSegment(unsigned segment,uintptr_t base) {
     segments[segment]=p?(uintptr_t)p:base;
 }
 void nativeDlFrameBegin(void) {
-    dlDepth=dlCommands=0;native_stereo_backdrop=0;
+    dlDepth=dlCommands=0;native_stereo_backdrop=native_stereo_hud=0;
     extern volatile uint32_t ssb_frame_count;
     extern void portTextureCacheDeleteRange(const void*,size_t);
     if(native_test_dump_textures&&ssb_frame_count==850)portTextureCacheDeleteRange(NULL,0xffffffffu);
@@ -145,6 +319,12 @@ void native_dl_enter(void) {if(++dlDepth>64)fail("DL recursion",dlDepth,native_c
 void native_dl_leave(void) {dlDepth--;}
 void native_dl_check(const void*p) {
     if(++dlCommands>500000 || !port_dl_check_addr((uintptr_t)p))fail("DL bounds",(uintptr_t)p,p);
+}
+int nativeTruncateDisplayList(unsigned opcode,const void* p) {
+    uintptr_t base;size_t size;static unsigned logged;
+    if(opcode<=0x0f||opcode>=0xd7||!portRelocFindContainingFile(p,&base,&size))return 0;
+    if(logged<16){logged++;describe("truncated display list",p);}
+    return 1;
 }
 void nativeUnknownOpcode(unsigned opcode,const void*p) {fail("unsupported opcode",opcode,p);}
 void nativeRenderAssertion(const char* expression,int line,const void* p) {port_log("Renderer assertion line=%d expression=%s\n",line,expression);fail("assert",line,p);}

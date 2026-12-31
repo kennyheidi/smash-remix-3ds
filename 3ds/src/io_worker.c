@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "native_io.h"
+volatile int native_app_closing;
 typedef struct Job {NativeIoWrite write;void* data;unsigned key;} Job;
 static Job jobs[8];
 static unsigned count,busy,stopping;
@@ -26,7 +27,7 @@ int nativeIoInit(void){
     return worker?0:-1;
 }
 int nativeIoSubmit(NativeIoWrite write,const void* data,size_t bytes,unsigned key){
-    if(!worker)return -1;
+    if(!worker||native_app_closing)return -1;
     void* copy=malloc(bytes);if(!copy)return -1;memcpy(copy,data,bytes);
     LightLock_Lock(&lock);
     if(key)for(unsigned i=0;i<count;i++)if(jobs[i].key==key){
@@ -40,7 +41,16 @@ void nativeIoDrain(void){
     if(!worker)return;
     for(;;){LightLock_Lock(&lock);unsigned pending=count||busy;LightLock_Unlock(&lock);if(!pending)return;svcSleepThread(1000000);}
 }
-void nativeIoExit(void){
-    if(!worker)return;nativeIoDrain();LightLock_Lock(&lock);stopping=1;LightLock_Unlock(&lock);
-    LightEvent_Signal(&wake);threadJoin(worker,U64_MAX);threadFree(worker);worker=NULL;
+int nativeIoIsCurrent(void) {return worker&&threadGetCurrent()==worker;}
+int nativeIoExit(void){
+    if(!worker)return 0;
+    /* The save worker can abort. Joining itself would hang before process exit. */
+    if(threadGetCurrent()==worker)return -1;
+    /* After HOME close, FS may already be gone; do not wait on a worker fopen. */
+    if(!native_app_closing)nativeIoDrain();
+    LightLock_Lock(&lock);stopping=1;LightLock_Unlock(&lock);
+    LightEvent_Signal(&wake);
+    /* HOME close can kill FS under a worker blocked in fopen; do not hang. */
+    if(threadJoin(worker,2000000000ull)==0){threadFree(worker);worker=NULL;return 0;}
+    return -1;
 }

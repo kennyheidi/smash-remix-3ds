@@ -5,6 +5,7 @@ from build import ROOT,RENDER_SOURCE
 import prepare_texture
 import prepare_tmem
 import prepare_ui
+import prepare_fast
 
 SOURCE=RENDER_SOURCE/'src/pc/gfx'
 OUT=ROOT/'renderer'
@@ -83,7 +84,7 @@ def main():
     pc=pc.replace('bool use_fog = (rdp.other_mode_l >> 30) == G_BL_CLR_FOG;', '''bool fog_blend=(rdp.other_mode_l>>30)==G_BL_CLR_FOG;
     bool use_fog=fog_blend&&((rdp.other_mode_l>>26)&3)==G_BL_A_SHADE;
     native_fog_primitive=fog_blend&&((rdp.other_mode_l>>26)&3)==G_BL_A_FOG;''')
-    pc=pc.replace('static void gfx_sp_set_other_mode(uint32_t shift, uint32_t num_bits, uint64_t mode) {', 'static void gfx_sp_set_other_mode(uint32_t shift, uint32_t num_bits, uint64_t mode) {\n    gfx_flush();')
+    pc=pc.replace('static void gfx_sp_set_other_mode(uint32_t shift, uint32_t num_bits, uint64_t mode) {', 'static bool nativeForcedMode;\nstatic uint32_t nativeForcedModeBits;\nstatic void gfx_sp_set_other_mode(uint32_t shift, uint32_t num_bits, uint64_t mode) {\n    gfx_flush();')
     pc=pc.replace('static void gfx_dp_set_fog_color(uint8_t r, uint8_t g, uint8_t b, uint8_t a) {', 'static void gfx_dp_set_fog_color(uint8_t r, uint8_t g, uint8_t b, uint8_t a) {\n    gfx_flush();')
     pc=pc.replace('        uint8_t tile_number;', '        uint8_t tile_number;\n        uint16_t width;')
     pc=pc.replace('        uint32_t size_bytes;', '        uint32_t size_bytes;\n        const uint8_t* pixels;\n        uint8_t staging[4096];')
@@ -154,6 +155,9 @@ def main():
                 if(cmd->words.w1==NATIVE_BACKDROP_BEGIN||cmd->words.w1==NATIVE_BACKDROP_END){
                     gfx_flush();
                     native_stereo_backdrop=cmd->words.w1==NATIVE_BACKDROP_BEGIN;
+                }else if(cmd->words.w1==NATIVE_HUD_BEGIN||cmd->words.w1==NATIVE_HUD_END){
+                    gfx_flush();
+                    native_stereo_hud=cmd->words.w1==NATIVE_HUD_BEGIN;
                 }
                 break;
             case G_CULLDL: {
@@ -163,7 +167,22 @@ def main():
                 if(planes){native_dl_leave();return;}
                 break;
             }
+            case (uint8_t)G_QUAD:
+                gfx_sp_tri1(C0(16, 8) / 2, C0(8, 8) / 2, C0(0, 8) / 2);
+                gfx_sp_tri1(C1(16, 8) / 2, C1(8, 8) / 2, C1(0, 8) / 2);
+                break;
+            case (uint8_t)G_RDPSETOTHERMODE:
+                gfx_sp_set_other_mode(32, 24, (uint64_t)C0(0, 24) << 32);
+                gfx_sp_set_other_mode(0, 32, cmd->words.w1);
+                break;
+            case (uint8_t)G_SETCONVERT:
+                break;
+            case 0x41: /* gSPForceRenderMode (PR/gbi.h): a see-through fighter, whatever render mode its parts ask for */
+                nativeForcedMode=C0(0,1)!=0;nativeForcedModeBits=cmd->words.w1&~7u;
+                break;
             default:
+                /* Like the desktop port, an invalid opcode ends an asset's display list. */
+                if(nativeTruncateDisplayList(opcode,cmd)){native_dl_leave();return;}
                 nativeUnknownOpcode(opcode,cmd);
                 break;
 '''+pc[b:]
@@ -182,16 +201,19 @@ def main():
     # Repeated display-list state commands do not need to split a triangle
     # batch. Preserve ordering when the effective value actually changes.
     pc=pc.replace('    gfx_flush();\n    uint64_t mask =', '    uint64_t mask =')
-    pc=pc.replace('    om = (om & ~mask) | mode;', '    uint64_t next=(om & ~mask) | mode;\n    if(next==om)return;\n    gfx_flush();om=next;')
+    pc=pc.replace('    om = (om & ~mask) | mode;', '    uint64_t next=(om & ~mask) | mode;\n    if(nativeForcedMode&&(mask&0xfffffff8u))next=(next&~(uint64_t)0xfffffff8u)|nativeForcedModeBits;\n    if(next==om)return;\n    gfx_flush();om=next;')
     for name in ['env','prim']:
         needle='    if(rdp.'+name+'_color.r!=r||rdp.'+name+'_color.g!=g||rdp.'+name+'_color.b!=b||rdp.'+name+'_color.a!=a)gfx_flush();'
         pc=pc.replace(needle,'    if(rdp.'+name+'_color.r==r&&rdp.'+name+'_color.g==g&&rdp.'+name+'_color.b==b&&rdp.'+name+'_color.a==a)return;\n    gfx_flush();')
-    pc=pc.replace('    gfx_sp_reset();','    gfx_sp_reset();\n    nativeDlFrameBegin();')
+    pc=pc.replace('    gfx_sp_reset();','    gfx_sp_reset();\n    nativeForcedMode=false;\n    nativeDlFrameBegin();')
     pc=function(pc,'gfx_dp_load_tlut','''    SUPPORT_CHECK(tile<8 && rdp.tile_tmem[tile]>=256);
     unsigned offset=(rdp.tile_tmem[tile]-256)*2,bytes=((high_index+1)*2+7)&~7;
     SUPPORT_CHECK(offset<512 && bytes<=512-offset);
-    portRelocFixupTextureAtRuntime(rdp.texture_to_load.addr,bytes);
+    rdp.texture_to_load.addr=(const uint8_t*)nativeFixTlutAddress(rdp.texture_to_load.addr,bytes);
+    nativeFixTexture(rdp.texture_to_load.addr,bytes);
     memcpy(rdp.palette_data+offset,rdp.texture_to_load.addr,bytes);
+    nativeFixRamImageCopy(rdp.palette_data+offset,rdp.texture_to_load.addr,bytes);
+    nativeFixTlutEndian(rdp.palette_data+offset,bytes);
     rdp.palette=rdp.palette_data;
     uint32_t hash=2166136261u;
     for(unsigned i=0;i<512;i++)hash=(hash^rdp.palette_data[i])*16777619u;
@@ -460,6 +482,19 @@ static void gfx_dp_set_combine_mode(''')
                    ('static void gfx_flush(void) {','gfx_flush','void','',2),
                    ('static void import_texture(int tile){','import_texture','int a','a',3),
                    ('static void gfx_sp_matrix(uint8_t parameters, const int32_t *addr) {','gfx_sp_matrix','uint8_t a,const int32_t* b','a,b',4)])
+    # Hitbox display. Its boxes are drawn on solid surfaces with a texture whose
+    # inside is only a quarter opaque. The N64 ignores that alpha for an opaque
+    # surface behind G_RM_PASS, and for a zero threshold with no cutout to make.
+    solid='''    if (!texture_edge && !native_alpha_threshold && ((rdp.other_mode_h>>20)&3)==1 &&
+        ((rdp.other_mode_l>>18)&3)==2 && ((rdp.other_mode_l>>16)&3)==1) use_alpha = false;
+    if (texture_edge && (rdp.other_mode_l&3)==G_AC_THRESHOLD && !(rdp.blend_color&255) &&
+        ((rdp.combine_raw[0]>>20)&15)==3 && ((rdp.combine_raw[1]>>28)&15)==5) use_alpha = texture_edge = false;
+
+'''
+    edge='    if (use_alpha) cc_id |= (uint64_t)SHADER_OPT_ALPHA << 8;'
+    assert pc.count(edge)==1
+    pc=pc.replace(edge,solid+edge)
+    pc=prepare_fast.frontend(pc)
     (OUT/'gfx_pc.c').write_text(pc)
     header=(SOURCE/'gfx_cc.h').read_text().replace('    CC_LOD\n','    CC_LOD,\n    CC_ONE,\n    CC_PRIMLOD\n')
     (OUT/'gfx_cc.h').write_text(header)
@@ -482,6 +517,38 @@ static void gfx_dp_set_combine_mode(''')
     backend=backend.replace('        if (color0Constant)\n            vtxOffs +=', '        if (!color1Constant)\n            vtxOffs +=')
     backend=backend.replace('    update_shader(!color1Constant);', '    unsigned shadeInput=sShaderProgramPool[sCurShader].shader_id>>28;\n    if(shadeInput)color1Constant=shadeInput==1;\n    update_shader(!color1Constant);')
     backend=backend.replace('        if (!color1Constant)\n            vtxOffs += hasAlpha ? 4 : 3;', '        vtxOffs+=(shadeInput?shadeInput-1:(!color1Constant?1:0))*(hasAlpha?4:3);')
+    # (A-B)*C[+D] with two flat inputs is neither single, multiply nor mix, and
+    # upstream then outputs the bare stage constant (Yoshi's egg turned black).
+    # Stage 0 already holds the constant, so subtract there and multiply after.
+    assert backend.count('    prg->swap_input = swap_input;')==1
+    backend=backend.replace('    prg->swap_input = swap_input;','''    for (int i = 0; i < 2; i++)
+    {
+        const uint8_t *c = prg->cc_features.c[i];
+        if (prg->cc_features.do_single[i] || prg->cc_features.do_multiply[i] || prg->cc_features.do_mix[i])
+            continue;
+        if (i == 1 && !prg->cc_features.opt_alpha)
+            continue;
+        bool flat = prg->cc_features.num_inputs == 2 && c[0] >= SHADER_INPUT_1 && c[0] <= SHADER_INPUT_2
+            && c[1] >= SHADER_INPUT_1 && c[1] <= SHADER_INPUT_2 && c[2] >= SHADER_TEXEL0
+            && (c[3] == 0 || c[3] >= SHADER_TEXEL0);
+        if (!flat)
+        {
+            port_log("Unhandled combine %08x part=%d inputs=%d\\n", (unsigned)prg->shader_id, i, prg->cc_features.num_inputs);
+            continue;
+        }
+        C3D_TexEnvMode part = i == 0 ? C3D_RGB : C3D_Alpha;
+        GPU_TEVSRC a = getTevSrc(c[0], swap_input), b = getTevSrc(c[1], swap_input);
+        C3D_TexEnvSrc(&prg->texenv1, part, a == GPU_PREVIOUS ? GPU_CONSTANT : a, b == GPU_PREVIOUS ? GPU_CONSTANT : b, 0);
+        C3D_TexEnvFunc(&prg->texenv1, part, GPU_SUBTRACT);
+        C3D_TexEnvSrc(&prg->texenv0, part, GPU_PREVIOUS, getTevSrc(c[2], swap_input), getTevSrc(c[3], swap_input));
+        C3D_TexEnvFunc(&prg->texenv0, part, c[3] == 0 ? GPU_MODULATE : GPU_MULTIPLY_ADD);
+        if (i == 0)
+            C3D_TexEnvOpRgb(&prg->texenv0, GPU_TEVOP_RGB_SRC_COLOR,
+                c[2] == SHADER_TEXEL0A ? GPU_TEVOP_RGB_SRC_ALPHA : GPU_TEVOP_RGB_SRC_COLOR,
+                c[3] == SHADER_TEXEL0A ? GPU_TEVOP_RGB_SRC_ALPHA : GPU_TEVOP_RGB_SRC_COLOR);
+    }
+
+    prg->swap_input = swap_input;''')
     backend=backend.replace('    C3D_FrameRate(30);','    C3D_FrameRate(60);')
     backend=backend.replace('C3D_SetViewport(viewport_y, viewport_x, viewport_height, viewport_width)', 'C3D_SetViewport(viewport_y, viewport_x+40, viewport_height, viewport_width)')
     backend=backend.replace('C3D_SetScissor(GPU_SCISSOR_NORMAL, scissor_y, scissor_x, scissor_height, scissor_width)', 'C3D_SetScissor(GPU_SCISSOR_NORMAL, scissor_y, scissor_x+40, scissor_height, scissor_width+40)')
@@ -509,7 +576,7 @@ static void gfx_dp_set_combine_mode(''')
     backend=backend.replace('static bool gfx_citro3d_z_is_from_0_to_1', '#include "native_render_queue.h"\n\nstatic bool gfx_citro3d_z_is_from_0_to_1')
     backend=backend.replace('C3D_TexDelete(&sTexturePool[sCurTex])','nativeRetireTexture(&sTexturePool[sCurTex])')
     backend=backend.replace('C3D_DrawArrays(GPU_TRIANGLES, sBufIdx, buf_vbo_num_tris * 3);','nativeQueueDraw(sBufIdx,buf_vbo_num_tris*3);')
-    backend=backend.replace('C3D_FrameBegin(C3D_FRAME_SYNCDRAW);','uint64_t waitStart=svcGetSystemTick();\n    /* With a render thread the main loop paces ticks by vblank; translation\n     * starts as soon as the game hands over a frame (render_thread.c). */\n    extern int native_render_async;\n    C3D_FrameBegin(native_render_async?0:C3D_FRAME_SYNCDRAW);\n    native_perf_render.wait_ms=(svcGetSystemTick()-waitStart)*(1000.0f/SYSCLOCK_ARM11);\n    nativeQueueBegin();')
+    backend=backend.replace('C3D_FrameBegin(C3D_FRAME_SYNCDRAW);','uint64_t waitStart=svcGetSystemTick();\n    /* With a render thread the main loop paces ticks by vblank; translation\n     * starts as soon as the game hands over a frame (render_thread.c). */\n    extern int native_loop_paced;\n    C3D_FrameBegin(native_loop_paced?0:C3D_FRAME_SYNCDRAW);\n    native_perf_render.wait_ms=(svcGetSystemTick()-waitStart)*(1000.0f/SYSCLOCK_ARM11);\n    nativeQueueBegin();')
     # The frontend retains the N64 scissor across frames and only sends changes.
     # Resetting this flag silently disabled an unchanged gameplay scissor, letting
     # the background sprite spill into the bottom overscan border.
@@ -539,6 +606,7 @@ static void gfx_dp_set_combine_mode(''')
     backend=prepare_texture.backend(backend)
     backend=prepare_tmem.backend(backend)
     backend=profile(backend,[('static void gfx_citro3d_end_frame(void)\n{','gfx_citro3d_end_frame','void','',5)])
+    backend=prepare_fast.backend(backend)
     (OUT/'gfx_citro3d.c').write_text(backend)
     shader=(SOURCE/'shader.v.pica').read_text().replace('.fvec projection[4], modelView[4]','.fvec projection[4], modelView[4], eye')
     shader=shader.replace('    mov r0, inpos','    mov r0, inpos\n    mul r2.x, eye.x, inpos.w\n    add r0.x, r2.x, inpos.x\n    add r0.x, eye.y, r0.x')

@@ -1,0 +1,2144 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index ac0642e..f507d0a 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -353,6 +353,14 @@ add_custom_target(RegenerateRelocYamls
+     COMMENT "Regenerating reloc YAML configs (${SSB64_VERSION})"
+ )
+ 
++# The checked-in file table and headers of SSB64_EXTRAS also list the files of the added fighters and stage. The ROM
++# does not have those, so generating the table again from it would drop them.
++option(SSB64_EXTRAS "Build with the added fighters and stage (needs their data archive)" OFF)
++if(SSB64_EXTRAS)
++    set(SSB64_RELOC_ARTIFACTS "")
++else()
++    set(SSB64_RELOC_ARTIFACTS GenerateRelocArtifacts)
++
+ add_custom_target(GenerateRelocArtifacts
+     BYPRODUCTS
+         ${CMAKE_CURRENT_SOURCE_DIR}/include/reloc_data.${SSB64_VERSION}.h
+@@ -362,6 +370,7 @@ add_custom_target(GenerateRelocArtifacts
+     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+     COMMENT "Generating reloc headers and RelocFileTable (${SSB64_VERSION})"
+ )
++endif()
+ 
+ add_custom_target(GenerateCreditsAssets
+     BYPRODUCTS ${SSB64_CREDITS_GENERATED_FILES}
+@@ -375,7 +384,7 @@ add_custom_target(GenerateCreditsAssets
+ )
+ 
+ add_custom_target(PrepareBuildInputs
+-    DEPENDS GenerateRelocArtifacts GenerateCreditsAssets
++    DEPENDS ${SSB64_RELOC_ARTIFACTS} GenerateCreditsAssets
+ )
+ 
+ # ── Window icon embed (US/JP) ─────────────────────────────────────────────
+@@ -729,6 +738,9 @@ if(SSB64_VERSION STREQUAL "jp")
+     set(SSB64_APP_NAME "BattleShip-JP")
+ elseif(SSB64_VERSION STREQUAL "remix")
+     set(SSB64_APP_NAME "BattleShip-Remix")
++    if(SSB64_EXTRAS) # its saves have fighters the official version does not know
++        set(SSB64_APP_NAME "BattleShip-Remix-Plus")
++    endif()
+ else()
+     set(SSB64_APP_NAME "BattleShip")
+ endif()
+@@ -814,6 +826,10 @@ set(SSB64_COMPILE_DEFS
+     SSB64_ASSET_RECIPE_HASH=\"${SSB64_ASSET_RECIPE_HASH}\"
+ )
+ 
++if(SSB64_EXTRAS)
++    list(APPEND SSB64_COMPILE_DEFS SSB64_EXTRAS=1 "SSB64_EXTRAS_NAME=\"${SSB64_APP_NAME}-Extras.o2r\"")
++endif()
++
+ if(SSB64_STAGE_CYCLE_DEMO)
+     list(APPEND SSB64_COMPILE_DEFS PORT_STAGE_CYCLE_DEMO=1)
+ endif()
+diff --git a/port/audio/audio_dma.c b/port/audio/audio_dma.c
+index a809cc1..efc91b2 100644
+--- a/port/audio/audio_dma.c
++++ b/port/audio/audio_dma.c
+@@ -23,9 +23,17 @@ typedef uintptr_t (*PortAudioDMAproc)(uintptr_t addr, int len, void *state);
+ 
+ static uintptr_t portAudioDma(uintptr_t addr, int len, void *state)
+ {
+-	(void)len;
+ 	(void)state;
++#ifdef __3DS__
++	{
++		/* Old 3DS: the sample banks stay on the card (3ds/src/sample_stream.c). */
++		extern uintptr_t nativeSampleFetch(uintptr_t, int);
++		return nativeSampleFetch(addr, len);
++	}
++#else
++	(void)len;
+ 	return addr;
++#endif
+ }
+ 
+ /* ------------------------------------------------------------------ */
+diff --git a/port/audio/audio_playback.cpp b/port/audio/audio_playback.cpp
+index 810ea54..3ab3d86 100644
+--- a/port/audio/audio_playback.cpp
++++ b/port/audio/audio_playback.cpp
+@@ -15,6 +15,7 @@
+ #include "audio_playback.h"
+ #include "port_log.h"
+ 
++#include <vector>
+ #include <libultraship/bridge/audiobridge.h>
+ 
+ #include <cstdint>
+@@ -227,6 +228,11 @@ static const int16_t* applyOutputFilter(const int16_t* input, int sampleCount)
+     return sFilteredBuf;
+ }
+ 
++#ifdef SSB64_EXTRAS
++extern "C" void robertTauntMix(int16_t *stereo, int count);
++extern "C" void extraFgmMix(int16_t *stereo, int count);
++#endif
++
+ extern "C" void portAudioSubmitFrame(const void *buf, int sampleCount)
+ {
+     if (buf == nullptr || sampleCount <= 0) {
+@@ -260,6 +266,14 @@ extern "C" void portAudioSubmitFrame(const void *buf, int sampleCount)
+         }
+     }
+     const int16_t* pcm = reinterpret_cast<const int16_t*>(buf);
++#ifdef SSB64_EXTRAS
++    /* the voices of the added fighters */
++    static std::vector<int16_t> sWithExtras;
++    sWithExtras.assign(pcm, pcm + static_cast<size_t>(sampleCount) * 2);
++    robertTauntMix(sWithExtras.data(), sampleCount);
++    extraFgmMix(sWithExtras.data(), sampleCount);
++    pcm = sWithExtras.data();
++#endif
+     pcm = applyOutputFilter(pcm, sampleCount);
+ 
+     wavAppend(pcm, byteLen);
+diff --git a/port/audio/mixer.c b/port/audio/mixer.c
+index 9cdf826..5aab3e6 100644
+--- a/port/audio/mixer.c
++++ b/port/audio/mixer.c
+@@ -132,12 +132,50 @@ static const int16_t resample_table[64][4] = {
+ /*  Clamping helpers                                                  */
+ /* ------------------------------------------------------------------ */
+ 
++#if defined(__ARM_FEATURE_SAT) && defined(__ARM_FEATURE_DSP)
++#include <arm_acle.h>
++#define MIXER_ARM_DSP 1
++#endif
++
+ static inline int16_t clamp16(int32_t v) {
++#ifdef MIXER_ARM_DSP
++	return (int16_t)__ssat(v, 16);
++#endif
+ 	if (v < -0x8000) return -0x8000;
+ 	if (v > 0x7fff) return 0x7fff;
+ 	return (int16_t)v;
+ }
+ 
++/* out += in * gain >> 15, saturated. gain is any int16 but -0x8000. */
++static void mix_into(int16_t *out, const int16_t *in, int32_t gain, int count) {
++	int i = 0;
++
++	if (gain == 0) return;
++#ifdef MIXER_ARM_DSP
++	if ((((uintptr_t)out | (uintptr_t)in) & 3) == 0) {
++		/* Two samples at a time: 4 in a round, as the counts are multiples of 8. */
++		uint32_t *o = (uint32_t*)out;
++		const uint32_t *p = (const uint32_t*)in;
++
++		for (; i + 4 <= count; i += 4) {
++			int32_t a = (int32_t)p[0], b = (int32_t)p[1];
++			int32_t a0 = __smulbb(a, gain), a1 = __smultb(a, gain);
++			int32_t b0 = __smulbb(b, gain), b1 = __smultb(b, gain);
++			uint32_t pa = (((uint32_t)a1 << 1) & 0xffff0000u) | ((uint32_t)(a0 >> 15) & 0xffffu);
++			uint32_t pb = (((uint32_t)b1 << 1) & 0xffff0000u) | ((uint32_t)(b0 >> 15) & 0xffffu);
++
++			o[0] = (uint32_t)__qadd16((int16x2_t)o[0], (int16x2_t)pa);
++			o[1] = (uint32_t)__qadd16((int16x2_t)o[1], (int16x2_t)pb);
++			o += 2;
++			p += 2;
++		}
++	}
++#endif
++	for (; i < count; i++) {
++		out[i] = clamp16(out[i] + (((int32_t)in[i] * gain) >> 15));
++	}
++}
++
+ static inline int16_t adpcm_predict_sample(uint8_t byte, uint8_t mask,
+                                            unsigned lshift, unsigned rshift) {
+ 	int16_t sample = (uint16_t)(byte & mask) << lshift;
+@@ -242,6 +280,7 @@ void aADPCMdecImpl(uint8_t flags, int16_t *state) {
+ 	int nbytes = ROUND_UP_32(rspa.nbytes);
+ 	int i, j, k;
+ 
++#ifndef __3DS__
+ 	/* PORT: dump first ADPCM call to disk for offline reference comparison.
+ 	 * Captures: book (rspa.adpcm_table), input bytes (DMEM at rspa.in), prior
+ 	 * state (16 s16), flags, nbytes — all the inputs needed to reproduce the
+@@ -284,6 +323,7 @@ void aADPCMdecImpl(uint8_t flags, int16_t *state) {
+ 			}
+ 		}
+ 	}
++#endif
+ 
+ 	if (flags & 0x01) { /* A_INIT */
+ 		memset(out, 0, 16 * sizeof(int16_t));
+@@ -324,8 +364,10 @@ void aADPCMdecImpl(uint8_t flags, int16_t *state) {
+ 				}
+ 			}
+ 
++#pragma clang loop unroll(full)
+ 			for (j = 0; j < 8; j++) {
+ 				int32_t acc = tbl[0][j] * prev2 + tbl[1][j] * prev1 + (ins[j] << 11);
++#pragma clang loop unroll(full)
+ 				for (k = 0; k < j; k++) {
+ 					acc += tbl[1][((j - k) - 1)] * ins[k];
+ 				}
+@@ -337,6 +379,7 @@ void aADPCMdecImpl(uint8_t flags, int16_t *state) {
+ 	}
+ 	memcpy(state, out - 16, 16 * sizeof(int16_t));
+ 
++#ifndef __3DS__
+ 	/* Append output samples to the dump file (only on first call). */
+ 	{
+ 		static int output_dumped = 0;
+@@ -355,6 +398,7 @@ void aADPCMdecImpl(uint8_t flags, int16_t *state) {
+ 			}
+ 		}
+ 	}
++#endif
+ }
+ 
+ /* ================================================================== */
+@@ -373,6 +417,7 @@ void aResampleImpl(uint8_t flags, uint16_t pitch, int16_t *state) {
+ 	const int16_t *tbl;
+ 	int32_t sample;
+ 
++#ifndef __3DS__
+ 	/* PORT: dump first resample call to disk for offline reference comparison.
+ 	 * Captures: flags, pitch, prior state (16 s16), DMEM contents around the
+ 	 * input area (the resampler reads in[-4..nbytes/8+4] roughly), rspa.in/out/
+@@ -410,6 +455,7 @@ void aResampleImpl(uint8_t flags, uint16_t pitch, int16_t *state) {
+ 			}
+ 		}
+ 	}
++#endif
+ 
+ 	if (flags & 0x01) { /* A_INIT */
+ 		memset(tmp, 0, 5 * sizeof(int16_t));
+@@ -427,10 +473,22 @@ void aResampleImpl(uint8_t flags, uint16_t pitch, int16_t *state) {
+ 	do {
+ 		for (i = 0; i < 8; i++) {
+ 			tbl = resample_table[pitch_accumulator * 64 >> 16];
++#ifdef MIXER_ARM_DSP
++			{
++				/* Two products per instruction. */
++				int16x2_t in01, in23, t01, t23;
++				memcpy(&in01, in, 4);
++				memcpy(&in23, in + 2, 4);
++				memcpy(&t01, tbl, 4);
++				memcpy(&t23, tbl + 2, 4);
++				sample = __smlad(in23, t23, __smuad(in01, t01)) >> 15;
++			}
++#else
+ 			sample = ((int32_t)in[0] * tbl[0] +
+ 			          (int32_t)in[1] * tbl[1] +
+ 			          (int32_t)in[2] * tbl[2] +
+ 			          (int32_t)in[3] * tbl[3]) >> 15;
++#endif
+ 			*out++ = clamp16(sample);
+ 
+ 			pitch_accumulator += (pitch << 1);
+@@ -450,6 +508,7 @@ void aResampleImpl(uint8_t flags, uint16_t pitch, int16_t *state) {
+ 	state[5] = (int16_t)i;
+ 	memcpy(state + 8, in, 8 * sizeof(int16_t));
+ 
++#ifndef __3DS__
+ 	/* Append output samples to the dump on first call only. */
+ 	{
+ 		static int output_dumped = 0;
+@@ -469,6 +528,7 @@ void aResampleImpl(uint8_t flags, uint16_t pitch, int16_t *state) {
+ 			}
+ 		}
+ 	}
++#endif
+ }
+ 
+ /* ================================================================== */
+@@ -572,10 +632,14 @@ static inline int16_t ramp_step(AudioRamp *ramp) {
+ 	 *   docs/bugs/audio_envmix_ramp_overflow_*.
+ 	 *
+ 	 * Issue #108: hit SFX corrupted at extreme stage |X|. */
++#ifdef MIXER_ARM_DSP
++	ramp->value = __qadd(ramp->value, ramp->step);
++#else
+ 	int64_t next = (int64_t)ramp->value + (int64_t)ramp->step;
+ 	if (next > INT32_MAX) next = INT32_MAX;
+ 	if (next < INT32_MIN) next = INT32_MIN;
+ 	ramp->value = (int32_t)next;
++#endif
+ 	reached = (ramp->step <= 0) ? (ramp->value <= ramp->target)
+ 	                            : (ramp->value >= ramp->target);
+ 	if (reached) {
+@@ -628,7 +692,34 @@ void aEnvMixerImpl(uint8_t flags, int16_t *state) {
+ 		ramps[1].value = load_s32_from_s16(save + 18);
+ 	}
+ 
+-	for (i = 0; i < count; i++) {
++	if (ramps[0].step == 0 && ramps[1].step == 0) {
++		/* Both volumes have settled, as they are for most of a note. */
++		int16_t l_vol = ramp_step(&ramps[0]);
++		int16_t r_vol = ramp_step(&ramps[1]);
++		int32_t l_dry = clamp16(((int32_t)l_vol * dry_amt + 0x4000) >> 15);
++		int32_t r_dry = clamp16(((int32_t)r_vol * dry_amt + 0x4000) >> 15);
++		int32_t l_wet = clamp16(((int32_t)l_vol * wet_amt + 0x4000) >> 15);
++		int32_t r_wet = clamp16(((int32_t)r_vol * wet_amt + 0x4000) >> 15);
++		int16_t *dryL = BUF_S16(MIX_MAIN_L);
++		int16_t *dryR = BUF_S16(MIX_MAIN_R);
++		int16_t *wetL = BUF_S16(MIX_AUX_L);
++		int16_t *wetR = BUF_S16(MIX_AUX_R);
++
++		if (l_dry != -0x8000 && r_dry != -0x8000 && l_wet != -0x8000 && r_wet != -0x8000) {
++			mix_into(dryL, in, l_dry, count);
++			mix_into(dryR, in, r_dry, count);
++			mix_into(wetL, in, l_wet, count);
++			mix_into(wetR, in, r_wet, count);
++		}
++		else for (i = 0; i < count; i++) {
++			int32_t s = in[i];
++			dryL[i] = clamp16(dryL[i] + ((s * l_dry) >> 15));
++			dryR[i] = clamp16(dryR[i] + ((s * r_dry) >> 15));
++			wetL[i] = clamp16(wetL[i] + ((s * l_wet) >> 15));
++			wetR[i] = clamp16(wetR[i] + ((s * r_wet) >> 15));
++		}
++	}
++	else for (i = 0; i < count; i++) {
+ 		int16_t s = in[i];
+ 		int16_t l_vol = ramp_step(&ramps[0]);
+ 		int16_t r_vol = ramp_step(&ramps[1]);
+@@ -686,14 +777,7 @@ void aMixImpl(uint8_t flags, int16_t gain, uint16_t in_addr, uint16_t out_addr)
+ 		return;
+ 	}
+ 
+-	while (nbytes > 0) {
+-		int i;
+-		for (i = 0; i < 16 && nbytes > 0; i++) {
+-			sample = *out + (((int32_t)*in++ * gain) >> 15);
+-			*out++ = clamp16(sample);
+-			nbytes -= sizeof(int16_t);
+-		}
+-	}
++	mix_into(out, in, gain, nbytes / (int)sizeof(int16_t));
+ }
+ 
+ /* ================================================================== */
+diff --git a/port/enhancements/ClassicCoop.cpp b/port/enhancements/ClassicCoop.cpp
+index ceab011..b337803 100644
+--- a/port/enhancements/ClassicCoop.cpp
++++ b/port/enhancements/ClassicCoop.cpp
+@@ -12,9 +12,15 @@ namespace ssb64 {
+             return "gEnhancements.ClassicCoopFriendlyFire";
+         }
+ 
++        const char* P1IsCpuCVarName() {
++            return "gEnhancements.P1IsCpu";
++        }
++
+         // Smash Remix 1P Game is one fighter plus the difficulty selector, so the co-op CSS is opt-in there.
+         bool ClassicCoopDefault() {
+-#if defined(REGION_REMIX)
++#if defined(SSB_COOP_TEST)
++            return true;
++#elif defined(REGION_REMIX)
+             return false;
+ #else
+             return true;
+@@ -59,3 +65,7 @@ extern "C" int port_classic_coop_friendly_fire(void) {
+ extern "C" void port_classic_coop_set_context(int active) {
+     sClassicCoopContext = active != 0;
+ }
++
++extern "C" int port_enhancement_p1_is_cpu(void) {
++    return CVarGetInteger(ssb64::enhancements::P1IsCpuCVarName(), 0) != 0;
++}
+diff --git a/port/enhancements/enhancements.h b/port/enhancements/enhancements.h
+index 75d3a87..2ce54aa 100644
+--- a/port/enhancements/enhancements.h
++++ b/port/enhancements/enhancements.h
+@@ -85,6 +85,7 @@ int port_enhancement_classic_coop(void);
+ int port_classic_coop_context(void);
+ void port_classic_coop_set_context(int active);
+ int port_classic_coop_friendly_fire(void);
++int port_enhancement_p1_is_cpu(void);
+ 
+ #ifdef __cplusplus
+ }
+@@ -111,6 +112,7 @@ const char* CpuLevel9CVarName();
+ const char* ClassicCoopCVarName();
+ const char* ClassicCoopFriendlyFireCVarName();
+ bool ClassicCoopDefault();
++const char* P1IsCpuCVarName();
+ const char* ShuffleMusicCVarName();
+ const char* MusicSelectionCVarName();
+ const char* DisableHUDCVarName();
+diff --git a/port/extras/extras_data.cpp b/port/extras/extras_data.cpp
+new file mode 100644
+index 0000000..9977460
+--- /dev/null
++++ b/port/extras/extras_data.cpp
+@@ -0,0 +1,43 @@
++/**
++ * extras_data.cpp - what the desktop and Android builds need for the fighters and the stage that this tree adds to Smash Remix.
++ *
++ * Their data is in SSB64_EXTRAS_NAME, an archive port.cpp loads after the game's. The voice code is the 3DS version's
++ * (extra_fgm.c and robert_taunt.c, copied beside this file by pc/sync.sh) and asks here for its clips.
++ */
++#ifdef SSB64_EXTRAS
++
++#include <ship/Context.h>
++#include <ship/resource/ResourceManager.h>
++#include <ship/resource/type/Blob.h>
++
++#include <cstdint>
++#include <cstdlib>
++#include <cstring>
++#include <memory>
++#include <string>
++
++extern "C" uint8_t *nativeLoadData(const char *relative, size_t *size)
++{
++    /* "audio/name.bin" is "extras/name" in the archive */
++    std::string name(relative);
++    const size_t slash = name.find_last_of('/');
++    name = "__OTR__extras/" + name.substr(slash + 1, name.rfind('.') - slash - 1);
++
++    *size = 0;
++    auto context = Ship::Context::GetInstance();
++    if (!context) {
++        return nullptr;
++    }
++    auto blob = std::dynamic_pointer_cast<Ship::Blob>(context->GetResourceManager()->LoadResource(name));
++    if (!blob || blob->Data.empty()) {
++        return nullptr;
++    }
++    auto *data = static_cast<uint8_t *>(std::malloc(blob->Data.size()));
++    if (data != nullptr) {
++        std::memcpy(data, blob->Data.data(), blob->Data.size());
++        *size = blob->Data.size();
++    }
++    return data;
++}
++
++#endif
+diff --git a/port/extras/native_data.h b/port/extras/native_data.h
+new file mode 100644
+index 0000000..87fe83b
+--- /dev/null
++++ b/port/extras/native_data.h
+@@ -0,0 +1,9 @@
++#ifndef EXTRAS_NATIVE_DATA_H
++#define EXTRAS_NATIVE_DATA_H
++
++#include <stddef.h>
++#include <stdint.h>
++
++uint8_t *nativeLoadData(const char *relative, size_t *size);
++
++#endif
+diff --git a/port/gui/PortMenu.cpp b/port/gui/PortMenu.cpp
+index 222b34e..bb2e1c8 100644
+--- a/port/gui/PortMenu.cpp
++++ b/port/gui/PortMenu.cpp
+@@ -2160,7 +2160,8 @@ void PortMenu::AddMenuAbout() {
+     AddWidget(path, "MickleMoose: C Modding Toolkit Developer", WIDGET_TEXT);
+     AddWidget(path, "Zorkats: C Modding Documentation", WIDGET_TEXT);
+ 
+-#if !defined(__ANDROID__) && !defined(BATTLESHIP_UWP) && !defined(__SWITCH2__)
++#if !defined(__ANDROID__) && !defined(BATTLESHIP_UWP) && !defined(__SWITCH2__) && !defined(SSB64_EXTRAS)
++    // An update would replace a build that has the added fighters (SSB64_EXTRAS) with one that does not.
+     // BUILT-IN UPDATER — hidden on Android. App updates come through the
+     // Play Store on mobile; a curl-driven GitHub-releases updater can't
+     // replace a system-managed installation, and the curl shell-out
+diff --git a/port/port.cpp b/port/port.cpp
+index c2ef631..24058fe 100644
+--- a/port/port.cpp
++++ b/port/port.cpp
+@@ -1000,7 +1000,7 @@ static int PortInitImpl(int argc, char* argv[]) {
+ 			port_log("SSB64: attaching Port menu ...\n");
+ 			auto portMenu = std::make_shared<ssb64::PortMenu>();
+ 			gui->SetMenu(portMenu);
+-#if !defined(__ANDROID__) && !defined(__PS5__) && !defined(BATTLESHIP_UWP) && !defined(__SWITCH2__)
++#if !defined(__ANDROID__) && !defined(__PS5__) && !defined(BATTLESHIP_UWP) && !defined(__SWITCH2__) && !defined(SSB64_EXTRAS)
+ 			gui->AddGuiWindow(ssb64::MakeUpdatePopupWindow());
+ #endif
+ 			port_log("SSB64: Port menu attached\n");
+@@ -1136,6 +1136,15 @@ static int PortInitImpl(int argc, char* argv[]) {
+ 			port_log("SSB64: AddArchive failed for %s\n", ssb64o2r.c_str());
+ 			return 1;
+ 		}
++#ifdef SSB64_EXTRAS
++		/* The last archive with a file wins: the added fighters and stage bring their own versions of some. */
++		const std::string extras = PortLocateFile(SSB64_EXTRAS_NAME);
++		port_log("SSB64: adding extras archive -> %s\n", extras.c_str());
++		if (!am->AddArchive(extras)) {
++			port_log("SSB64: AddArchive failed for %s\n", extras.c_str());
++			return 1;
++		}
++#endif
+ 		port_log("SSB64: game archive registered (t=%.0f ms)\n", port_log_uptime_ms());
+ 	}
+ 
+diff --git a/port/remix/remix_action_bind.h b/port/remix/remix_action_bind.h
+index 8926235..94a8c01 100644
+--- a/port/remix/remix_action_bind.h
++++ b/port/remix/remix_action_bind.h
+@@ -18,6 +18,25 @@ struct FighterDescriptor;
+  */
+ int ftRemixBindSpecials(int remix_id, int parent_fkind, int parent_action_count, struct FighterDescriptor *descriptor);
+ 
++/** Gives Robert Slippy's neutral special, Wario's up special, and Captain's other specials. */
++int ftRemixBindRobertSpecials(struct FighterDescriptor *descriptor);
++
++/** Gives Young Zelda her bow, directed up special, and counter. */
++int ftRemixBindYoungZeldaSpecials(struct FighterDescriptor *descriptor);
++
++/** Gives Cloud his beam, Climhazzard and Cross Slash instead of Link's specials. */
++int ftRemixBindCloudSpecials(struct FighterDescriptor *descriptor);
++
++/** Tifa's Final Heaven, Dolphin Blow and Waterkick on Captain Falcon's actions. */
++int ftRemixBindTifaSpecials(struct FighterDescriptor *descriptor);
++
++/** Gex's tongue, tail spin and remote control on Captain Falcon's actions. */
++int ftRemixBindGexSpecials(struct FighterDescriptor *descriptor);
++/** Brian's jabs, rolling rock, dash and ice wall on Ness's actions. */
++int ftRemixBindBrianSpecials(struct FighterDescriptor *descriptor);
++/** Shantae's fireball, cannon and counter on Captain Falcon's actions. */
++int ftRemixBindShantaeSpecials(struct FighterDescriptor *descriptor);
++
+ /**
+  * Replaces the vanilla Kirby row's special statuses with Remix's grown Kirby
+  * action array (the copy abilities' actions). Routines without a port keep the
+diff --git a/port/remix/remix_action_layout.h b/port/remix/remix_action_layout.h
+index 8a868c7..16dfa65 100644
+--- a/port/remix/remix_action_layout.h
++++ b/port/remix/remix_action_layout.h
+@@ -14,7 +14,7 @@
+ #define REMIX_SPECIAL_TABLE_KIRBY_GROUND_NSP 0x804984F0u
+ #define REMIX_SPECIAL_TABLE_KIRBY_AIR_NSP 0x80497EB0u
+ 
+-#define REMIX_ACTION_ID_COUNT 97
++#define REMIX_ACTION_ID_COUNT 100
+ 
+ /* Entries in each fighter's action array (statuses 0xDC + i); 0 = not a defined fighter. */
+ static const uint8_t kRemixActionCounts[REMIX_ACTION_ID_COUNT] = {
+@@ -99,10 +99,10 @@ static const uint8_t kRemixActionCounts[REMIX_ACTION_ID_COUNT] = {
+     25,  /* 0x4E NLUCAS @ 0x804D0B50 */
+     14,  /* 0x4F NBOWSER @ 0x804D1870 */
+     26,  /* 0x50 NWOLF @ 0x804D2540 */
+-    9,  /* 0x51 NDRM @ 0x804D3240 */
+-    44,  /* 0x52 NSONIC @ 0x804D3F80 */
+-    24,  /* 0x53 NSHEIK @ 0x804D4EA0 */
+-    49,  /* 0x54 NMARINA @ 0x804D5D50 */
++    0,  /* 0x51 TIFA: ftremixtifa.c */
++    0,  /* 0x52 GEX: ftremixgex.c */
++    0,  /* 0x53 BRIAN: ftremixbrian.c */
++    0,  /* 0x54 SHANTAE: ftremixshantae.c */
+     26,  /* 0x55 NFALCO @ 0x804D6CE0 */
+     24,  /* 0x56 NGND @ 0x804D7AA0 */
+     11,  /* 0x57 NDSAMUS @ 0x804D8790 */
+@@ -115,4 +115,7 @@ static const uint8_t kRemixActionCounts[REMIX_ACTION_ID_COUNT] = {
+     24,  /* 0x5E NBANJO @ 0x804DE950 */
+     26,  /* 0x5F NPEACH @ 0x804DF6E0 */
+     18,  /* 0x60 NCRASH @ 0x804E0450 */
++    0,  /* 0x61 YOUNG ZELDA: bound in ftRemixBindYoungZeldaSpecials */
++    0,  /* 0x62 ROBERT: Captain specials */
++    0,  /* 0x63 CLOUD: ftremixcloud.c */
+ };
+diff --git a/port/remix/remix_added_fighters.h b/port/remix/remix_added_fighters.h
+new file mode 100644
+index 0000000..a28bd2c
+--- /dev/null
++++ b/port/remix/remix_added_fighters.h
+@@ -0,0 +1,172 @@
++/* Name, announcer and emblem of the fighters this port adds after building the RAM image (Pichu, Young Zelda, Robert, Cloud, Tifa, Gex, Brian, Shantae).
++ * The image's per-character tables still hold Poly Crash at 0x60 and end, or hold nothing, after it. */
++#ifndef REMIX_ADDED_FIGHTERS_H
++#define REMIX_ADDED_FIGHTERS_H
++
++#include <stddef.h>
++#include <stdint.h>
++
++/* Past the end of the sound table: src/extra_fgm.c (3DS) plays these from bundled clips. */
++#define REMIX_ADDED_FGM_PICHU 0x609u
++#define REMIX_ADDED_FGM_YOUNG_ZELDA 0x618u
++
++/* Tifa takes the place of polygon Dr. Mario. Past her outfits, the same ones follow with her Japanese voice (install_tifa.py). */
++#define REMIX_TIFA 0x51
++#define REMIX_TIFA_OUTFITS 7
++#define REMIX_TIFA_FGM_FIRST 0x7A0u
++#define REMIX_TIFA_FGM_COUNT 0x20u     /* the Japanese clips are this much higher */
++#define REMIX_TIFA_FGM_SELECT 0x7B2u
++#define REMIX_TIFA_FGM_WIN 0x7B3u
++
++/* Gex takes the place of polygon Sonic (install_gex.py). */
++#define REMIX_GEX 0x52
++#define REMIX_GEX_OUTFITS 9
++#define REMIX_GEX_FGM_SELECT 0x7F0u
++#define REMIX_GEX_FGM_WIN 0x7F1u
++
++/* Brian of Quest 64 takes the place of polygon Sheik (install_brian.py). Nobody recorded his name: the announcer calls a bonus character. */
++#define REMIX_BRIAN 0x53
++#define REMIX_BRIAN_FGM 0x30Cu
++
++/* Shantae takes the place of polygon Marina (install_shantae.py). Nobody recorded her name either; her clips start here. */
++#define REMIX_SHANTAE 0x54
++#define REMIX_SHANTAE_FGM 0x30Cu
++
++typedef struct RemixAddedFighter
++{
++    int fkind;
++    int parent;                /* 1P intro pose */
++    int emblem_fkind;          /* row of the series logo tables */
++    uint32_t announce_fgm;
++    uint32_t announce_tics;    /* wait before "versus" */
++    uint32_t name_sprite;      /* in CharacterNames, appended by install_pichu_extras.py */
++    const char *winner_name;
++    float winner_x;
++    float winner_scale;
++    float wins_x;
++    uint32_t emblem_model;     /* own shape in FTEmblemModels (tools/robert_emblem.py), or 0 for the row's */
++    uint32_t emblem_mobjsub;   /* its material and colour animation, or 0 for the row's */
++    uint32_t emblem_matanim;
++
++} RemixAddedFighter;
++
++static inline const RemixAddedFighter *remixAddedFighter(int fkind)
++{
++    static const RemixAddedFighter sFighters[] =
++    {
++        { 0x60, 9, 9,    REMIX_ADDED_FGM_PICHU,       0x46, 0xDAD0, "PICHU",       30.0f, 1.0f,  170.0f, 0, 0, 0 },
++        { 0x61, 1, 0x3E, REMIX_ADDED_FGM_YOUNG_ZELDA, 0x5A, 0xDD10, "YOUNG ZELDA", 20.0f, 0.55f, 180.0f, 0, 0, 0 },
++        { 0x62, 7, 7,    0x791u,                      0x6E, 0xDF50, "GILBERT",     20.0f, 0.78f, 175.0f, 0xDD30, 0, 0 },
++        { 0x63, 5, 5,    0x63Au,                      0x46, 0xE610, "CLOUD",       30.0f, 1.0f,  170.0f, 0x100D8, 0x101E0, 0x10238 },
++        { REMIX_TIFA, 7, 5,  REMIX_TIFA_FGM_SELECT,   0x46, 0xE850, "TIFA",        55.0f, 1.0f,  165.0f, 0x100D8, 0x101E0, 0x10238 },
++        { REMIX_GEX, 7, 7,   REMIX_GEX_FGM_SELECT,    0x46, 0xE190, "GEX",         60.0f, 1.0f,  160.0f, 0x10240, 0, 0 },
++        { REMIX_BRIAN, 0xB, 0xB, REMIX_BRIAN_FGM,     0x5A, 0xEA90, "BRIAN",       31.0f, 0.94f, 173.0f, 0x12E78, 0x12530, 0x12588 },
++        { REMIX_SHANTAE, 7, 7, REMIX_SHANTAE_FGM,     0x5A, 0xECD0, "SHANTAE",     20.0f, 0.75f, 178.0f, 0x12F00, 0, 0 }
++    };
++    size_t i;
++
++    for (i = 0; i < sizeof(sFighters) / sizeof(sFighters[0]); i++)
++    {
++        if (sFighters[i].fkind == fkind)
++        {
++            return &sFighters[i];
++        }
++    }
++    return NULL;
++}
++
++/* Slots for more fighters. The mod's character tables end at 0x63, all of it taken, so a new fighter takes the number of a
++ * Remix polygon, as Tifa, Gex, Brian and Shantae did. Free: 0x4D NWARIO, 0x4E NLUCAS, 0x4F NBOWSER, 0x50 NWOLF and 0x55 NFALCO to
++ * 0x5F NPEACH, 15 in all. A row in sFighters above takes the polygon out of the polygon teams and the 1P rules. The select screens need
++ * its number in kRemixCssBonusIds and its art in the other tables of remix_css_data.h; its installer can write that art over
++ * the polygon's own. remix_roster.cpp binds its special moves. */
++#define REMIX_POLYGON_FIRST 0x4D
++#define REMIX_POLYGON_LAST 0x5F
++
++/** A Remix polygon whose number no added fighter has taken. */
++static inline int remixIsPolygon(int fkind)
++{
++    return (fkind >= REMIX_POLYGON_FIRST) && (fkind <= REMIX_POLYGON_LAST) && (remixAddedFighter(fkind) == NULL);
++}
++
++/** The Remix polygons left: the first `count` of them can be asked for with remixPolygonAt. */
++static inline int remixPolygonCount(void)
++{
++    int fkind, count = 0;
++
++    for (fkind = REMIX_POLYGON_FIRST; fkind <= REMIX_POLYGON_LAST; fkind++)
++    {
++        count += remixIsPolygon(fkind);
++    }
++    return count;
++}
++
++static inline int remixPolygonAt(int index)
++{
++    int fkind;
++
++    for (fkind = REMIX_POLYGON_FIRST; fkind <= REMIX_POLYGON_LAST; fkind++)
++    {
++        if (remixIsPolygon(fkind) && (index-- == 0))
++        {
++            return fkind;
++        }
++    }
++    return -1;
++}
++
++/** A costume with a name of its own. */
++typedef struct RemixSkin
++{
++    int fkind;
++    int costume;
++    uint32_t css_name;         /* select screen name, appended by install_robert.py */
++    uint32_t name_sprite;      /* in CharacterNames, appended by install_pichu_extras.py */
++    const char *winner_name;
++    float winner_x;
++    float winner_scale;
++    float wins_x;
++
++} RemixSkin;
++
++/** The named costume, or NULL when it goes by the fighter's name. */
++static inline const RemixSkin *remixSkin(int fkind, int costume)
++{
++    static const RemixSkin sSkins[] =
++    {
++        { 0x62, 1, 0x289B0, 0xE190, "GEX",       60.0f, 1.0f,  160.0f },
++        { 0x62, 2, 0x28E84, 0xE3D0, "MICROSOFT", 20.0f, 0.62f, 180.0f }
++    };
++    size_t i;
++
++    for (i = 0; i < sizeof(sSkins) / sizeof(sSkins[0]); i++)
++    {
++        if ((sSkins[i].fkind == fkind) && (sSkins[i].costume == costume))
++        {
++            return &sSkins[i];
++        }
++    }
++    return NULL;
++}
++
++/** Robert's announcer clip belongs to his default skin; the others are not announced. */
++static inline int remixIsAnnounced(int fkind, int costume)
++{
++    return (fkind != 0x62) || (costume == 0);
++}
++
++/** `fgm` in the language of the costume: Tifa's outfits come twice, the second time in Japanese. */
++static inline uint32_t remixVoiceFgm(int fkind, int costume, uint32_t fgm)
++{
++    int is_japanese = (fkind == REMIX_TIFA) && (costume >= REMIX_TIFA_OUTFITS) && (fgm - REMIX_TIFA_FGM_FIRST < REMIX_TIFA_FGM_COUNT);
++
++    return is_japanese ? fgm + REMIX_TIFA_FGM_COUNT : fgm;
++}
++
++/** What a select screen compares to know when to redraw a name: the fighter kind, changed for a named costume. */
++static inline int remixNameKey(int fkind, int costume)
++{
++    return (remixSkin(fkind, costume) != NULL) ? (fkind | (costume << 12)) : fkind;
++}
++
++#endif
+diff --git a/port/remix/remix_channel_stage.h b/port/remix/remix_channel_stage.h
+new file mode 100644
+index 0000000..4ccf204
+--- /dev/null
++++ b/port/remix/remix_channel_stage.h
+@@ -0,0 +1,16 @@
++/* Written by tools/install_channel_stage.py. */
++#ifndef REMIX_CHANNEL_STAGE_H
++#define REMIX_CHANNEL_STAGE_H
++
++#define CHANNEL_STAGE_FILE 0x17b3
++#define CHANNEL_STAGE_HEADER 0x14
++#define CHANNEL_STAGE_TABLE 0xac
++#define CHANNEL_STAGE_HORROR 0x17b4
++#define CHANNEL_STAGE_PIRATE 0x17b5
++#define CHANNEL_STAGE_EGYPT 0x17b6
++#define CHANNEL_STAGE_WESTERN 0x17b7
++#define CHANNEL_STAGE_PAPER 0x26c88
++#define CHANNEL_STAGE_ICON 0x3cd10
++#define CHANNEL_STAGE_EMBLEM 0x10b14
++
++#endif
+diff --git a/port/remix/remix_css_data.h b/port/remix/remix_css_data.h
+index c5b3611..ec8704f 100644
+--- a/port/remix/remix_css_data.h
++++ b/port/remix/remix_css_data.h
+@@ -12,12 +12,12 @@
+ #include <stddef.h>
+ #include <stdint.h>
+ 
+-#define REMIX_CSS_NUM_CHARACTERS 97
++#define REMIX_CSS_NUM_CHARACTERS 100
+ #define REMIX_CSS_NUM_SLIDE_PORTRAITS 12
+ #define REMIX_CSS_NUM_ROWS 3
+ #define REMIX_CSS_NUM_COLUMNS 10
+ #define REMIX_CSS_NUM_SLOTS 30
+-#define REMIX_CSS_NUM_BONUS_CHARS 10
++#define REMIX_CSS_NUM_BONUS_CHARS 18
+ #define REMIX_CSS_START_X 29
+ #define REMIX_CSS_START_Y 34
+ #define REMIX_CSS_START_VISUAL 10
+@@ -75,6 +75,14 @@ static const uint8_t kRemixCssBonusIds[REMIX_CSS_NUM_BONUS_CHARS] = {
+     0x47,  /* bonus 8 DRAGONKING */
+     0x46,  /* bonus 9 EBI */
+     0x36,  /* bonus 10 PIANO */
++    0x60,  /* bonus 11 PICHU */
++    0x61,  /* bonus 12 YOUNG ZELDA */
++    0x62,  /* bonus 13 ROBERT */
++    0x63,  /* bonus 14 CLOUD */
++    0x51,  /* bonus 15 TIFA */
++    0x52,  /* bonus 16 GEX */
++    0x53,  /* bonus 17 BRIAN */
++    0x54,  /* bonus 18 SHANTAE */
+ };
+ static const float kRemixCssPortraitX[REMIX_CSS_NUM_SLIDE_PORTRAITS] = {
+     39.0f,  /* column 1 */
+@@ -187,10 +195,10 @@ static const uint32_t kRemixCssPortraitOffset[REMIX_CSS_NUM_CHARACTERS] = {
+     0x13DF8,  /* 0x4E NLUCAS */
+     0x14EB8,  /* 0x4F NBOWSER */
+     0x1A278,  /* 0x50 NWOLF */
+-    0x10BB8,  /* 0x51 NDRM */
+-    0x1E578,  /* 0x52 NSONIC */
+-    0x206F8,  /* 0x53 NSHEIK */
+-    0x217B8,  /* 0x54 NMARINA */
++    0x34D78,  /* 0x51 TIFA */
++    0x35E38,  /* 0x52 GEX */
++    0x36F00,  /* 0x53 BRIAN */
++    0x37FB8,  /* 0x54 SHANTAE */
+     0xD978,  /* 0x55 NFALCO */
+     0xEA38,  /* 0x56 NGND */
+     0x11C78,  /* 0x57 NDSAMUS */
+@@ -202,7 +210,10 @@ static const uint32_t kRemixCssPortraitOffset[REMIX_CSS_NUM_CHARACTERS] = {
+     0x1B338,  /* 0x5D NCONKER */
+     0x26B78,  /* 0x5E NBANJO */
+     0x2BF20,  /* 0x5F NPEACH */
+-    0x2AE68,  /* 0x60 NCRASH */
++    0x30AA8,  /* 0x60 PICHU */
++    0x31B5C,  /* 0x61 YOUNG ZELDA */
++    0x32C10,  /* 0x62 ROBERT */
++    0x33CC4,  /* 0x63 CLOUD */
+ };
+ static const uint32_t kRemixCssNameOffset[REMIX_CSS_NUM_CHARACTERS] = {
+     0x1838,  /* 0x00 MARIO */
+@@ -286,10 +297,10 @@ static const uint32_t kRemixCssNameOffset[REMIX_CSS_NUM_CHARACTERS] = {
+     0x1D008,  /* 0x4E NLUCAS */
+     0x1D4E8,  /* 0x4F NBOWSER */
+     0x1D9C8,  /* 0x50 NWOLF */
+-    0x1DEA8,  /* 0x51 NDRM */
+-    0x1E388,  /* 0x52 NSONIC */
+-    0x1E868,  /* 0x53 NSHEIK */
+-    0x1ED48,  /* 0x54 NMARINA */
++    0x2982C,  /* 0x51 TIFA */
++    0x289B0,  /* 0x52 GEX */
++    0x29D00,  /* 0x53 BRIAN */
++    0x2A1D4,  /* 0x54 SHANTAE */
+     0x209A8,  /* 0x55 NFALCO */
+     0x204D0,  /* 0x56 NGND */
+     0x221E0,  /* 0x57 NDSAMUS */
+@@ -302,6 +313,9 @@ static const uint32_t kRemixCssNameOffset[REMIX_CSS_NUM_CHARACTERS] = {
+     0x248D0,  /* 0x5E NBANJO */
+     0x27618,  /* 0x5F NPEACH */
+     0x256A0,  /* 0x60 NCRASH */
++    0x28008,  /* 0x61 YOUNG ZELDA */
++    0x284DC,  /* 0x62 ROBERT */
++    0x29358,  /* 0x63 CLOUD */
+ };
+ static const uint32_t kRemixCssLogoOffset[REMIX_CSS_NUM_CHARACTERS] = {
+     0x618,  /* 0x00 MARIO */
+@@ -385,10 +399,10 @@ static const uint32_t kRemixCssLogoOffset[REMIX_CSS_NUM_CHARACTERS] = {
+     0x45D8,  /* 0x4E NLUCAS */
+     0x45D8,  /* 0x4F NBOWSER */
+     0x45D8,  /* 0x50 NWOLF */
+-    0x45D8,  /* 0x51 NDRM */
+-    0x45D8,  /* 0x52 NSONIC */
+-    0x45D8,  /* 0x53 NSHEIK */
+-    0x45D8,  /* 0x54 NMARINA */
++    0x104C0,  /* 0x51 TIFA */
++    0x10B14,  /* 0x52 GEX */
++    0x11168,  /* 0x53 BRIAN */
++    0x117BC,  /* 0x54 SHANTAE */
+     0x45D8,  /* 0x55 NFALCO */
+     0x45D8,  /* 0x56 NGND */
+     0x45D8,  /* 0x57 NDSAMUS */
+@@ -400,7 +414,10 @@ static const uint32_t kRemixCssLogoOffset[REMIX_CSS_NUM_CHARACTERS] = {
+     0x45D8,  /* 0x5D NCONKER */
+     0x45D8,  /* 0x5E NBANJO */
+     0x45D8,  /* 0x5F NPEACH */
+-    0x45D8,  /* 0x60 NCRASH */
++    0x3918,  /* 0x60 PICHU */
++    0x25F8,  /* 0x61 YOUNG ZELDA */
++    0xFE68,  /* 0x62 ROBERT */
++    0x104C0,  /* 0x63 CLOUD */
+ };
+ static const uint16_t kRemixCssAnnounceFgm[REMIX_CSS_NUM_CHARACTERS] = {
+     0x1F3,  /* 0x00 MARIO */
+@@ -484,10 +501,10 @@ static const uint16_t kRemixCssAnnounceFgm[REMIX_CSS_NUM_CHARACTERS] = {
+     0x306,  /* 0x4E NLUCAS */
+     0x306,  /* 0x4F NBOWSER */
+     0x306,  /* 0x50 NWOLF */
+-    0x306,  /* 0x51 NDRM */
+-    0x306,  /* 0x52 NSONIC */
+-    0x306,  /* 0x53 NSHEIK */
+-    0x306,  /* 0x54 NMARINA */
++    0x7B2,  /* 0x51 TIFA */
++    0x7F0,  /* 0x52 GEX */
++    0x30C,  /* 0x53 BRIAN */
++    0x30C,  /* 0x54 SHANTAE */
+     0x306,  /* 0x55 NFALCO */
+     0x306,  /* 0x56 NGND */
+     0x306,  /* 0x57 NDSAMUS */
+@@ -499,7 +516,10 @@ static const uint16_t kRemixCssAnnounceFgm[REMIX_CSS_NUM_CHARACTERS] = {
+     0x306,  /* 0x5D NCONKER */
+     0x306,  /* 0x5E NBANJO */
+     0x306,  /* 0x5F NPEACH */
+-    0x306,  /* 0x60 NCRASH */
++    0x609,  /* 0x60 PICHU: own announcer, src/extra_fgm.c */
++    0x0,  /* 0x61 YOUNG ZELDA: own announcer sample on 3DS */
++    0x791,  /* 0x62 ROBERT: src/extra_fgm.c */
++    0x63A,  /* 0x63 CLOUD: src/extra_fgm.c */
+ };
+ static const float kRemixCssCircleSize[REMIX_CSS_NUM_CHARACTERS] = {
+     1.5f,  /* 0x00 MARIO */
+@@ -583,10 +603,10 @@ static const float kRemixCssCircleSize[REMIX_CSS_NUM_CHARACTERS] = {
+     1.5f,  /* 0x4E NLUCAS */
+     2.0f,  /* 0x4F NBOWSER */
+     1.5f,  /* 0x50 NWOLF */
+-    1.5f,  /* 0x51 NDRM */
+-    1.5f,  /* 0x52 NSONIC */
+-    1.5f,  /* 0x53 NSHEIK */
+-    1.5f,  /* 0x54 NMARINA */
++    1.5f,  /* 0x51 TIFA */
++    1.5f,  /* 0x52 GEX */
++    1.5f,  /* 0x53 BRIAN */
++    1.5f,  /* 0x54 SHANTAE */
+     1.5f,  /* 0x55 NFALCO */
+     1.5f,  /* 0x56 NGND */
+     1.5f,  /* 0x57 NDSAMUS */
+@@ -598,7 +618,10 @@ static const float kRemixCssCircleSize[REMIX_CSS_NUM_CHARACTERS] = {
+     1.5f,  /* 0x5D NCONKER */
+     1.5f,  /* 0x5E NBANJO */
+     1.5f,  /* 0x5F NPEACH */
+-    1.5f,  /* 0x60 NCRASH */
++    0.7f,  /* 0x60 PICHU */
++    1.125f,  /* 0x61 YOUNG ZELDA */
++    1.5f,  /* 0x62 ROBERT */
++    1.5f,  /* 0x63 CLOUD */
+ };
+ static const uint32_t kRemixCssSelectionAction[REMIX_CSS_NUM_CHARACTERS] = {
+     0x10003,  /* 0x00 MARIO */
+@@ -682,10 +705,10 @@ static const uint32_t kRemixCssSelectionAction[REMIX_CSS_NUM_CHARACTERS] = {
+     0x10002,  /* 0x4E NLUCAS */
+     0x10002,  /* 0x4F NBOWSER */
+     0x10004,  /* 0x50 NWOLF */
+-    0x10002,  /* 0x51 NDRM */
+-    0x10004,  /* 0x52 NSONIC */
+-    0x10001,  /* 0x53 NSHEIK */
+-    0x10001,  /* 0x54 NMARINA */
++    0x10001,  /* 0x51 TIFA */
++    0x10001,  /* 0x52 GEX */
++    0x10001,  /* 0x53 BRIAN */
++    0x10001,  /* 0x54 SHANTAE */
+     0x10004,  /* 0x55 NFALCO */
+     0x10002,  /* 0x56 NGND */
+     0x10004,  /* 0x57 NDSAMUS */
+@@ -697,7 +720,10 @@ static const uint32_t kRemixCssSelectionAction[REMIX_CSS_NUM_CHARACTERS] = {
+     0x10004,  /* 0x5D NCONKER */
+     0x10001,  /* 0x5E NBANJO */
+     0x10004,  /* 0x5F NPEACH */
+-    0x10004,  /* 0x60 NCRASH */
++    0x10002,  /* 0x60 PICHU: select_pose 2 */
++    0x10004,  /* 0x61 YOUNG ZELDA */
++    0x10001,  /* 0x62 ROBERT */
++    0x10004,  /* 0x63 CLOUD: select_pose 4 */
+ };
+ static const uint8_t kRemixCssPortraitId[REMIX_CSS_NUM_CHARACTERS] = {
+     0x3,  /* 0x00 MARIO */
+@@ -781,10 +807,10 @@ static const uint8_t kRemixCssPortraitId[REMIX_CSS_NUM_CHARACTERS] = {
+     0x1E,  /* 0x4E NLUCAS */
+     0x18,  /* 0x4F NBOWSER */
+     0x19,  /* 0x50 NWOLF */
+-    0x1,  /* 0x51 NDRM */
+-    0x9,  /* 0x52 NSONIC */
+-    0x13,  /* 0x53 NSHEIK */
+-    0x0,  /* 0x54 NMARINA */
++    0x15,  /* 0x51 TIFA */
++    0x15,  /* 0x52 GEX */
++    0x13,  /* 0x53 BRIAN */
++    0x15,  /* 0x54 SHANTAE */
+     0x12,  /* 0x55 NFALCO */
+     0x8,  /* 0x56 NGND */
+     0x1E,  /* 0x57 NDSAMUS */
+@@ -797,6 +823,9 @@ static const uint8_t kRemixCssPortraitId[REMIX_CSS_NUM_CHARACTERS] = {
+     0x1D,  /* 0x5E NBANJO */
+     0x17,  /* 0x5F NPEACH */
+     0x15,  /* 0x60 NCRASH */
++    0x15,  /* 0x61 YOUNG ZELDA */
++    0x15,  /* 0x62 ROBERT */
++    0x15,  /* 0x63 CLOUD */
+ };
+ 
+ #endif /* REMIX_CSS_DATA_H */
+diff --git a/port/remix/remix_hud_text.h b/port/remix/remix_hud_text.h
+index 302c0f2..d4e75a4 100644
+--- a/port/remix/remix_hud_text.h
++++ b/port/remix/remix_hud_text.h
+@@ -52,7 +52,7 @@ extern "C" {
+  *           Hold to Exit text 115..116 (sc1ptrainingremixexit.c)
+  *   96..104 1P leftovers (any scene of the 1P family): 96 "High Scores Disabled" on the 1P, Bonus and All-Star select
+  *           (mnremixcsshighscores.c), 97..98 Bonus 3 MODE row, label and course name (mnremixbonusmodes.c)
+- * Rect slots: 30..33 12CB Manual stock D-pad marks (mnremixtwelvecbstockmanual.c), 34..37 VS CSS D-pad variant marks (mnremixcssindicators.c), 40..45 12CB Custom legend squares, 0..1 battle pause legend squares, 2 match start banner, 24..27 Training D-pad legend squares, 28..29 Training Z menu cursor and underline, 30 Training Hold to Exit bar, 1..47 Match Stats pages (the dimmed background is a game display list object, mnremixvsstatsscene.c). 46 Bonus 3 Option bar (mnremixbonusmodes.c). Bar slots: KOTH bars from 0 (gmremixkothhud.c).
++ * Rect slots: 30..33 12CB Manual stock D-pad marks (mnremixtwelvecbstockmanual.c), 34..37 VS CSS D-pad variant marks (mnremixcssindicators.c), 40..45 12CB Custom legend squares, 0..1 battle pause legend squares, 2 match start banner, 28..29 Training Z menu cursor and underline, 30 Training Hold to Exit bar, 1..47 Match Stats pages (the dimmed background is a game display list object, mnremixvsstatsscene.c). 46 Bonus 3 Option bar (mnremixbonusmodes.c). Bar slots: KOTH bars from 0 (gmremixkothhud.c). Training D-pad direction marks are C-arrow sprites (sc1ptrainingremixlegend.c), not HUD rects.
+  */
+ #define REMIX_HUD_TEXT_SLOTS 128
+ #define REMIX_HUD_BAR_SLOTS 16
+diff --git a/port/remix/remix_ram_image.cpp b/port/remix/remix_ram_image.cpp
+index 1d45084..7afd55b 100644
+--- a/port/remix/remix_ram_image.cpp
++++ b/port/remix/remix_ram_image.cpp
+@@ -116,3 +116,12 @@ void *remix_ram_image_resolve(uint32_t ram_addr)
+     }
+     return reinterpret_cast<uint8_t *>(sRamImageWords.data()) + byteOffset;
+ }
++
++int remix_ram_image_contains(const void *p)
++{
++    const auto *base = reinterpret_cast<const uint8_t *>(sRamImageWords.data());
++    const auto *q = static_cast<const uint8_t *>(p);
++    const size_t n = sRamImageWords.size() * sizeof(uint32_t);
++
++    return (base != nullptr) && (n != 0) && (q >= base) && (q < (base + n));
++}
+diff --git a/port/remix/remix_ram_image.h b/port/remix/remix_ram_image.h
+index c4e9e2c..b5207b0 100644
+--- a/port/remix/remix_ram_image.h
++++ b/port/remix/remix_ram_image.h
+@@ -28,6 +28,13 @@ int remix_ram_image_load(void);
+  */
+ void *remix_ram_image_resolve(uint32_t ram_addr);
+ 
++/**
++ * True when `p` lies inside the native-order RAM image. SETTIMG/LOADBLOCK of
++ * that image must not BSWAP32 it in place (read_word/read_byte need native
++ * u32s); the renderer copies, then restores N64 BE on the copy.
++ */
++int remix_ram_image_contains(const void *p);
++
+ /**
+  * Reads big-endian data of the image as the N64 would: a word (4-aligned), a halfword (2-aligned) or a byte. Each returns 0 when
+  * the address is outside the image or the image is not loaded.
+diff --git a/port/remix/remix_roster.cpp b/port/remix/remix_roster.cpp
+index bf4ca53..03808e4 100644
+--- a/port/remix/remix_roster.cpp
++++ b/port/remix/remix_roster.cpp
+@@ -34,6 +34,7 @@
+ #include "remix/remix_symbols.h"
+ #include "remix/remix_synth_ft.h"
+ #include "remix_roster_data.h"
++#include "remix_added_fighters.h"
+ 
+ namespace {
+ 
+@@ -46,7 +47,7 @@ constexpr size_t kRosterCount = std::size(kRemixRoster);
+ constexpr int kRandomRemixId = 0x1B;
+ constexpr int kUnusedCloneRemixId = 0x1C;
+ constexpr int kFirstSynthRemixId = kRandomRemixId;
+-constexpr int kLastSynthRemixId = 0x60;
++constexpr int kLastSynthRemixId = 0x63;
+ constexpr uint8_t kVanillaFighterCount = 27;
+ constexpr int kFirstRelocatedAttributesFkind = 13;
+ constexpr int kLastRelocatedAttributesFkind = 25;
+@@ -273,7 +274,8 @@ int readCrowdChantFgm(int remixId)
+  * ftPublicTryStartCall (ft/ftpublic.c), which reads it as the FGM of the chant. */
+ void bindCrowdChant(SynthFighter &synth, int remixId)
+ {
+-    const int fgm = readCrowdChantFgm(remixId);
++    /* The image still holds polygon Crash's silent row for Pichu's slot. */
++    const int fgm = (remixId == REMIX_ID_PICHU) ? 0x60D : (remixId == REMIX_ID_CLOUD) ? 0x63E : readCrowdChantFgm(remixId);
+     if (fgm < 0) {
+         spdlog::warn("remix_roster: no crowd chant FGM for remix id 0x{:02X}, keeping the parent's", remixId);
+         return;
+@@ -285,6 +287,38 @@ void bindCrowdChant(SynthFighter &synth, int remixId)
+  * array. Its first (count - add_actions) entries are the parent's slots. */
+ void bindSpecials(SynthFighter &synth, int remixId, int parentFkind)
+ {
++    /* Pichu occupies polygon Crash's slot and keeps Pikachu's specials. */
++    if (remixId == REMIX_ID_PICHU) {
++        return;
++    }
++    if (remixId == REMIX_ID_YOUNG_ZELDA) {
++        ftRemixBindYoungZeldaSpecials(&synth.descriptor);
++        return;
++    }
++    if (remixId == REMIX_ID_ROBERT) {
++        ftRemixBindRobertSpecials(&synth.descriptor);
++        return;
++    }
++    if (remixId == REMIX_ID_CLOUD) {
++        ftRemixBindCloudSpecials(&synth.descriptor);
++        return;
++    }
++    if (remixId == REMIX_ID_TIFA) {
++        ftRemixBindTifaSpecials(&synth.descriptor);
++        return;
++    }
++    if (remixId == REMIX_ID_GEX) {
++        ftRemixBindGexSpecials(&synth.descriptor);
++        return;
++    }
++    if (remixId == REMIX_ID_BRIAN) {
++        ftRemixBindBrianSpecials(&synth.descriptor);
++        return;
++    }
++    if (remixId == REMIX_ID_SHANTAE) {
++        ftRemixBindShantaeSpecials(&synth.descriptor);
++        return;
++    }
+     const int count = kRemixActionCounts[remixId];
+     const int parentActionCount = count - kRemixRoster[static_cast<size_t>(remixId)].add_actions;
+     ftRemixBindSpecials(remixId, parentFkind, parentActionCount, &synth.descriptor);
+@@ -296,6 +330,9 @@ void bindSpecials(SynthFighter &synth, int remixId, int parentFkind)
+  * plays another fighter's action on the clone's own motions. */
+ void bindEntryStatuses(SynthFighter &synth, int remixId)
+ {
++    if (remixAddedFighter(remixId) != nullptr) {
++        return;
++    }
+     const uint32_t row = REMIX_SYM_Character__entry_action__table + static_cast<uint32_t>(remixId) * kEntryActionRowSize;
+     for (uint32_t entryId = 0; entryId < 2; ++entryId) {
+         const uint32_t status = remix_ram_image_read_word(row + entryId * 4u);
+@@ -305,6 +342,11 @@ void bindEntryStatuses(SynthFighter &synth, int remixId)
+         }
+         synth.descriptor.entry_appear_status[entryId] = static_cast<int>(status);
+     }
++    if (remixId == REMIX_ID_SANDBAG) {
++        /* The mod's Sandbag uses the action of the right-facing entrance for his headstand, which never ends: he stayed
++         * untouchable in it whenever he started the match facing right. */
++        synth.descriptor.entry_appear_status[0] = synth.descriptor.entry_appear_status[1];
++    }
+ }
+ 
+ /* Builds one synth from its Remix record. The FTData clones the parent's, so
+diff --git a/port/remix/remix_roster_data.h b/port/remix/remix_roster_data.h
+index 4bf880b..9f71843 100644
+--- a/port/remix/remix_roster_data.h
++++ b/port/remix/remix_roster_data.h
+@@ -136,10 +136,11 @@ enum RemixFighterId {
+     REMIX_ID_NLUCAS = 0x4E,
+     REMIX_ID_NBOWSER = 0x4F,
+     REMIX_ID_NWOLF = 0x50,
+-    REMIX_ID_NDRM = 0x51,
+-    REMIX_ID_NSONIC = 0x52,
+-    REMIX_ID_NSHEIK = 0x53,
+-    REMIX_ID_NMARINA = 0x54,
++    REMIX_ID_TIFA = 0x51,       /* polygon Dr. Mario in the mod */
++    REMIX_ID_GEX = 0x52,        /* polygon Sonic in the mod */
++    REMIX_ID_BRIAN = 0x53,      /* polygon Sheik in the mod */
++    REMIX_ID_NSHEIK = REMIX_ID_BRIAN,
++    REMIX_ID_SHANTAE = 0x54,    /* polygon Marina in the mod */
+     REMIX_ID_NFALCO = 0x55,
+     REMIX_ID_NGND = 0x56,
+     REMIX_ID_NDSAMUS = 0x57,
+@@ -152,9 +153,13 @@ enum RemixFighterId {
+     REMIX_ID_NBANJO = 0x5E,
+     REMIX_ID_NPEACH = 0x5F,
+     REMIX_ID_NCRASH = 0x60,
++    REMIX_ID_PICHU = 0x60,
++    REMIX_ID_YOUNG_ZELDA = 0x61,
++    REMIX_ID_ROBERT = 0x62,
++    REMIX_ID_CLOUD = 0x63,
+ };
+ 
+-static const RemixRosterEntry kRemixRoster[97] = {
++static const RemixRosterEntry kRemixRoster[100] = {
+     {0x00, "MARIO", 0xFF, false, 0x00, 5, 3, REMIX_VARIANT_NA, REMIX_SOUND_U, false, false, false, NULL, NULL, NULL, 0x000, 1.25f},  /* MARIO: Mario.asm */
+     {0x01, "FOX", 0xFF, false, 0x00, 4, 4, REMIX_VARIANT_NA, REMIX_SOUND_U, false, false, false, NULL, NULL, NULL, 0x000, 1.15f},  /* FOX: Fox.asm */
+     {0x02, "DONKEY", 0xFF, false, 0x00, 5, 3, REMIX_VARIANT_NA, REMIX_SOUND_U, false, false, false, NULL, NULL, NULL, 0x000, 1.0f},  /* DONKEY: DK.asm */
+@@ -236,10 +241,10 @@ static const RemixRosterEntry kRemixRoster[97] = {
+     {0x4E, "NLUCAS", 0x0B, true, 0x00, 6, 1, REMIX_VARIANT_POLYGON, REMIX_SOUND_U, true, true, false, "File.NLUCAS_MAIN", "0x0EE", "File.NLUCAS_CHARACTER", 0x308, 1.3f},  /* NLUCAS: NLucas.asm */
+     {0x4F, "NBOWSER", 0x06, true, 0x00, 6, 1, REMIX_VARIANT_POLYGON, REMIX_SOUND_U, true, true, false, "File.NBOWSER_MAIN", "0x0F6", "File.NBOWSER_CHARACTER", 0x2D0, 1.2f},  /* NBOWSER: NBowser.asm */
+     {0x50, "NWOLF", 0x01, true, 0x00, 6, 1, REMIX_VARIANT_POLYGON, REMIX_SOUND_U, true, true, false, "File.NWOLF_MAIN", "0x0D0", "File.NWOLF_CHARACTER", 0x2BC, 1.15f},  /* NWOLF: NWolf.asm */
+-    {0x51, "NDRM", 0x00, true, 0x00, 6, 1, REMIX_VARIANT_POLYGON, REMIX_SOUND_U, true, true, false, "File.NDRM_MAIN", "0x0CA", "File.NDRM_CHARACTER", 0x2B0, 1.25f},  /* NDRM: NDrMario.asm */
+-    {0x52, "NSONIC", 0x01, true, 0x12, 6, 1, REMIX_VARIANT_POLYGON, REMIX_SOUND_U, true, true, false, "File.NSONIC_MAIN", "0x0D0", "File.NSONIC_CHARACTER", 0x30C, 0.95f},  /* NSONIC: NSonic.asm */
+-    {0x53, "NSHEIK", 0x07, true, 0x05, 6, 1, REMIX_VARIANT_POLYGON, REMIX_SOUND_U, true, true, false, "File.NSHEIK_MAIN", "0x0EB", "File.NSHEIK_CHARACTER", 0x2B4, 0.95f},  /* NSHEIK: NSheik.asm */
+-    {0x54, "NMARINA", 0x07, true, 0x1E, 6, 1, REMIX_VARIANT_POLYGON, REMIX_SOUND_U, true, true, false, "File.NMARINA_MAIN", "0x0EB", "File.NMARINA_CHARACTER", 0x2B8, 0.63f},  /* NMARINA: NMarina.asm */
++    {0x51, "TIFA", 0x07, true, 0x00, 14, 0, REMIX_VARIANT_NA, REMIX_SOUND_U, false, false, false, "File.TIFA_MAIN", "0x0EB", "File.TIFA_CHARACTER", 0x488, 0.76f},  /* TIFA: Captain parent, replaces polygon Dr. Mario */
++    {0x52, "GEX", 0x07, true, 0x00, 9, 0, REMIX_VARIANT_NA, REMIX_SOUND_U, false, false, false, "File.GEX_MAIN", "0x0EB", "File.GEX_CHARACTER", 0x488, 0.8f},  /* GEX: Captain parent, replaces polygon Sonic */
++    {0x53, "BRIAN", 0x0B, true, 0x00, 5, 0, REMIX_VARIANT_NA, REMIX_SOUND_U, false, false, false, "File.BRIAN_MAIN", "0x0EE", "File.BRIAN_CHARACTER", 0x5BC, 1.3f},  /* BRIAN: Ness parent, replaces polygon Sheik */
++    {0x54, "SHANTAE", 0x07, true, 0x00, 5, 0, REMIX_VARIANT_NA, REMIX_SOUND_U, false, false, false, "File.SHANTAE_MAIN", "0x0EB", "File.SHANTAE_CHARACTER", 0x488, 0.8f},  /* SHANTAE: Captain parent, replaces polygon Marina */
+     {0x55, "NFALCO", 0x01, true, 0x00, 6, 1, REMIX_VARIANT_POLYGON, REMIX_SOUND_U, true, true, false, "File.NFALCO_MAIN", "0x0D0", "File.NFALCO_CHARACTER", 0x2BC, 1.2f},  /* NFALCO: NFalco.asm */
+     {0x56, "NGND", 0x07, true, 0x05, 6, 1, REMIX_VARIANT_POLYGON, REMIX_SOUND_U, true, true, false, "File.NGND_MAIN", "0x0EB", "File.NGND_CHARACTER", 0x32C, 1.125f},  /* NGND: NGanondorf.asm */
+     {0x57, "NDSAMUS", 0x03, true, 0x00, 6, 1, REMIX_VARIANT_POLYGON, REMIX_SOUND_U, true, true, false, "File.NDSAMUS_MAIN", "0x0D8", "0x135", 0x3D4, 1.05f},  /* NDSAMUS: NDSamus.asm */
+@@ -251,7 +256,10 @@ static const RemixRosterEntry kRemixRoster[97] = {
+     {0x5D, "NCONKER", 0x01, true, 0x06, 6, 1, REMIX_VARIANT_POLYGON, REMIX_SOUND_U, true, true, false, "File.NCONKER_MAIN", "0x0D0", "File.NCONKER_CHARACTER", 0x3FC, 0.8f},  /* NCONKER: NConker.asm */
+     {0x5E, "NBANJO", 0x07, true, 0x05, 6, 1, REMIX_VARIANT_POLYGON, REMIX_SOUND_U, true, true, false, "File.NBANJO_MAIN", "0x0EB", "File.NBANJO_CHARACTER", 0x4A8, 0.72f},  /* NBANJO: NBanjo.asm */
+     {0x5F, "NPEACH", 0x01, true, 0x00, 6, 1, REMIX_VARIANT_POLYGON, REMIX_SOUND_U, true, false, false, "File.NPEACH_MAIN", "0x0D0", "File.NPEACH_CHARACTER", 0x428, 1.225f},  /* NPEACH: NPeach.asm */
+-    {0x60, "NCRASH", 0x00, true, 0x09, 6, 1, REMIX_VARIANT_POLYGON, REMIX_SOUND_U, true, false, false, "File.NCRASH_MAIN", "0x0CA", "File.NCRASH_CHARACTER", 0x2C0, 1.1f},  /* NCRASH: NCrash.asm */
++    {0x60, "PICHU", 0x09, true, 0x00, 4, 0, REMIX_VARIANT_NA, REMIX_SOUND_U, false, true, true, "File.PICHU_MAIN", "0x1553", "File.PICHU_CHARACTER", 0x41C, 0.7f},  /* PICHU: replaces polygon Crash */
++    {0x61, "YOUNG ZELDA", 0x01, true, 0x00, 9, 0, REMIX_VARIANT_NA, REMIX_SOUND_U, false, false, false, "File.YZELDA_MAIN", "0x0D0", "File.YZELDA_CHARACTER", 0x5F4, 1.125f},  /* YOUNG ZELDA: Fox parent */
++    {0x62, "ROBERT", 0x07, true, 0x00, 6, 0, REMIX_VARIANT_NA, REMIX_SOUND_U, false, false, false, "File.ROBERT_MAIN", "0x0EB", "File.ROBERT_CHARACTER", 0x488, 1.07f},  /* ROBERT: Captain parent */
++    {0x63, "CLOUD", 0x05, true, 0x00, 8, 0, REMIX_VARIANT_NA, REMIX_SOUND_U, false, false, false, "File.CLOUD_MAIN", "0x0E0", "File.CLOUD_CHARACTER", 0x754, 1.33f},  /* CLOUD: Link parent */
+ };
+ 
+ #endif /* REMIX_ROSTER_DATA_H */
+diff --git a/port/remix/remix_training_characters_data.inc b/port/remix/remix_training_characters_data.inc
+index 73df903..f02f995 100644
+--- a/port/remix/remix_training_characters_data.inc
++++ b/port/remix/remix_training_characters_data.inc
+@@ -92,4 +92,4 @@
+     { 92, "Poly Goemon" },
+     { 94, "Poly Banjo" },
+     { 95, "Poly Peach" },
+-    { 96, "Poly Crash" },
++    { 96, "Pichu" },
+diff --git a/port/resource/RelocFileTable.remix.cpp b/port/resource/RelocFileTable.remix.cpp
+index b97b343..dd8bf14 100644
+--- a/port/resource/RelocFileTable.remix.cpp
++++ b/port/resource/RelocFileTable.remix.cpp
+@@ -5465,4 +5465,847 @@ const char* const gRelocFileTable[RELOC_FILE_COUNT] = {
+ 	"reloc_misc/file_5452", /* 5452 */
+ 	"reloc_misc/file_5453", /* 5453 */
+ 	"reloc_misc/file_5454", /* 5454 */
++	"reloc_pichu/file_5455", /* 5455 */
++	"reloc_pichu/file_5456", /* 5456 */
++	"reloc_pichu/file_5457", /* 5457 */
++	"reloc_pichu/file_5458", /* 5458 */
++	"reloc_pichu/file_5459", /* 5459 */
++	"reloc_pichu/file_5460", /* 5460 */
++	"reloc_pichu/file_5461", /* 5461 */
++	"reloc_pichu/file_5462", /* 5462 */
++	"reloc_pichu/file_5463", /* 5463 */
++	"reloc_pichu/file_5464", /* 5464 */
++	"reloc_pichu/file_5465", /* 5465 */
++	"reloc_pichu/file_5466", /* 5466 */
++	"reloc_pichu/file_5467", /* 5467 */
++	"reloc_pichu/file_5468", /* 5468 */
++	"reloc_pichu/file_5469", /* 5469 */
++	"reloc_pichu/file_5470", /* 5470 */
++	"reloc_yzelda/file_5471", /* 5471 */
++	"reloc_yzelda/file_5472", /* 5472 */
++	"reloc_yzelda/file_5473", /* 5473 */
++	"reloc_yzelda/file_5474", /* 5474 */
++	"reloc_yzelda/file_5475", /* 5475 */
++	"reloc_yzelda/file_5476", /* 5476 */
++	"reloc_yzelda/file_5477", /* 5477 */
++	"reloc_yzelda/file_5478", /* 5478 */
++	"reloc_yzelda/file_5479", /* 5479 */
++	"reloc_yzelda/file_5480", /* 5480 */
++	"reloc_yzelda/file_5481", /* 5481 */
++	"reloc_yzelda/file_5482", /* 5482 */
++	"reloc_yzelda/file_5483", /* 5483 */
++	"reloc_yzelda/file_5484", /* 5484 */
++	"reloc_yzelda/file_5485", /* 5485 */
++	"reloc_yzelda/file_5486", /* 5486 */
++	"reloc_yzelda/file_5487", /* 5487 */
++	"reloc_yzelda/file_5488", /* 5488 */
++	"reloc_yzelda/file_5489", /* 5489 */
++	"reloc_yzelda/file_5490", /* 5490 */
++	"reloc_yzelda/file_5491", /* 5491 */
++	"reloc_yzelda/file_5492", /* 5492 */
++	"reloc_yzelda/file_5493", /* 5493 */
++	"reloc_yzelda/file_5494", /* 5494 */
++	"reloc_yzelda/file_5495", /* 5495 */
++	"reloc_yzelda/file_5496", /* 5496 */
++	"reloc_yzelda/file_5497", /* 5497 */
++	"reloc_yzelda/file_5498", /* 5498 */
++	"reloc_yzelda/file_5499", /* 5499 */
++	"reloc_yzelda/file_5500", /* 5500 */
++	"reloc_yzelda/file_5501", /* 5501 */
++	"reloc_yzelda/file_5502", /* 5502 */
++	"reloc_yzelda/file_5503", /* 5503 */
++	"reloc_yzelda/file_5504", /* 5504 */
++	"reloc_yzelda/file_5505", /* 5505 */
++	"reloc_yzelda/file_5506", /* 5506 */
++	"reloc_yzelda/file_5507", /* 5507 */
++	"reloc_yzelda/file_5508", /* 5508 */
++	"reloc_yzelda/file_5509", /* 5509 */
++	"reloc_yzelda/file_5510", /* 5510 */
++	"reloc_yzelda/file_5511", /* 5511 */
++	"reloc_yzelda/file_5512", /* 5512 */
++	"reloc_yzelda/file_5513", /* 5513 */
++	"reloc_yzelda/file_5514", /* 5514 */
++	"reloc_yzelda/file_5515", /* 5515 */
++	"reloc_yzelda/file_5516", /* 5516 */
++	"reloc_yzelda/file_5517", /* 5517 */
++	"reloc_yzelda/file_5518", /* 5518 */
++	"reloc_yzelda/file_5519", /* 5519 */
++	"reloc_robert/file_5520", /* 5520 */
++	"reloc_robert/file_5521", /* 5521 */
++	"reloc_robert/file_5522", /* 5522 */
++	"reloc_robert_moves/file_5523", /* 5523 */
++	"reloc_robert_moves/file_5524", /* 5524 */
++	"reloc_robert_moves/file_5525", /* 5525 */
++	"reloc_robert_moves/file_5526", /* 5526 */
++	"reloc_robert_moves/file_5527", /* 5527 */
++	"reloc_robert_moves/file_5528", /* 5528 */
++	"reloc_robert_moves/file_5529", /* 5529 */
++	"reloc_robert_moves/file_5530", /* 5530 */
++	"reloc_robert_moves/file_5531", /* 5531 */
++	"reloc_robert_moves/file_5532", /* 5532 */
++	"reloc_robert_moves/file_5533", /* 5533 */
++	"reloc_robert_moves/file_5534", /* 5534 */
++	"reloc_robert_moves/file_5535", /* 5535 */
++	"reloc_robert_moves/file_5536", /* 5536 */
++	"reloc_robert_moves/file_5537", /* 5537 */
++	"reloc_robert_moves/file_5538", /* 5538 */
++	"reloc_robert_moves/file_5539", /* 5539 */
++	"reloc_robert_moves/file_5540", /* 5540 */
++	"reloc_robert_moves/file_5541", /* 5541 */
++	"reloc_robert_moves/file_5542", /* 5542 */
++	"reloc_robert_moves/file_5543", /* 5543 */
++	"reloc_robert_moves/file_5544", /* 5544 */
++	"reloc_robert_moves/file_5545", /* 5545 */
++	"reloc_robert_moves/file_5546", /* 5546 */
++	"reloc_robert_moves/file_5547", /* 5547 */
++	"reloc_robert_moves/file_5548", /* 5548 */
++	"reloc_robert_moves/file_5549", /* 5549 */
++	"reloc_robert_moves/file_5550", /* 5550 */
++	"reloc_robert_moves/file_5551", /* 5551 */
++	"reloc_robert_moves/file_5552", /* 5552 */
++	"reloc_robert_moves/file_5553", /* 5553 */
++	"reloc_robert_moves/file_5554", /* 5554 */
++	"reloc_robert_moves/file_5555", /* 5555 */
++	"reloc_robert_moves/file_5556", /* 5556 */
++	"reloc_robert_moves/file_5557", /* 5557 */
++	"reloc_robert_moves/file_5558", /* 5558 */
++	"reloc_robert_moves/file_5559", /* 5559 */
++	"reloc_robert_moves/file_5560", /* 5560 */
++	"reloc_robert_moves/file_5561", /* 5561 */
++	"reloc_robert_moves/file_5562", /* 5562 */
++	"reloc_robert_moves/file_5563", /* 5563 */
++	"reloc_robert_moves/file_5564", /* 5564 */
++	"reloc_robert_moves/file_5565", /* 5565 */
++	"reloc_robert_moves/file_5566", /* 5566 */
++	"reloc_robert_moves/file_5567", /* 5567 */
++	"reloc_robert_moves/file_5568", /* 5568 */
++	"reloc_robert_moves/file_5569", /* 5569 */
++	"reloc_robert_moves/file_5570", /* 5570 */
++	"reloc_robert_moves/file_5571", /* 5571 */
++	"reloc_robert_moves/file_5572", /* 5572 */
++	"reloc_robert_moves/file_5573", /* 5573 */
++	"reloc_robert_moves/file_5574", /* 5574 */
++	"reloc_robert_moves/file_5575", /* 5575 */
++	"reloc_robert_moves/file_5576", /* 5576 */
++	"reloc_robert_moves/file_5577", /* 5577 */
++	"reloc_robert_moves/file_5578", /* 5578 */
++	"reloc_robert_moves/file_5579", /* 5579 */
++	"reloc_robert_moves/file_5580", /* 5580 */
++	"reloc_robert_moves/file_5581", /* 5581 */
++	"reloc_robert_moves/file_5582", /* 5582 */
++	"reloc_robert_moves/file_5583", /* 5583 */
++	"reloc_robert_moves/file_5584", /* 5584 */
++	"reloc_robert_moves/file_5585", /* 5585 */
++	"reloc_robert_moves/file_5586", /* 5586 */
++	"reloc_robert_moves/file_5587", /* 5587 */
++	"reloc_robert_moves/file_5588", /* 5588 */
++	"reloc_robert_moves/file_5589", /* 5589 */
++	"reloc_robert_moves/file_5590", /* 5590 */
++	"reloc_robert_moves/file_5591", /* 5591 */
++	"reloc_robert_moves/file_5592", /* 5592 */
++	"reloc_robert_moves/file_5593", /* 5593 */
++	"reloc_robert_moves/file_5594", /* 5594 */
++	"reloc_robert_moves/file_5595", /* 5595 */
++	"reloc_robert_moves/file_5596", /* 5596 */
++	"reloc_robert_moves/file_5597", /* 5597 */
++	"reloc_robert_moves/file_5598", /* 5598 */
++	"reloc_robert_moves/file_5599", /* 5599 */
++	"reloc_robert_moves/file_5600", /* 5600 */
++	"reloc_robert_moves/file_5601", /* 5601 */
++	"reloc_robert_moves/file_5602", /* 5602 */
++	"reloc_robert_moves/file_5603", /* 5603 */
++	"reloc_robert_moves/file_5604", /* 5604 */
++	"reloc_robert_moves/file_5605", /* 5605 */
++	"reloc_robert_moves/file_5606", /* 5606 */
++	"reloc_robert_moves/file_5607", /* 5607 */
++	"reloc_robert_moves/file_5608", /* 5608 */
++	"reloc_robert_moves/file_5609", /* 5609 */
++	"reloc_robert_moves/file_5610", /* 5610 */
++	"reloc_robert_moves/file_5611", /* 5611 */
++	"reloc_robert_moves/file_5612", /* 5612 */
++	"reloc_robert_moves/file_5613", /* 5613 */
++	"reloc_robert_moves/file_5614", /* 5614 */
++	"reloc_robert_moves/file_5615", /* 5615 */
++	"reloc_robert_moves/file_5616", /* 5616 */
++	"reloc_robert_moves/file_5617", /* 5617 */
++	"reloc_cloud/file_5618", /* 5618 */
++	"reloc_cloud/file_5619", /* 5619 */
++	"reloc_cloud/file_5620", /* 5620 */
++	"reloc_cloud/file_5621", /* 5621 */
++	"reloc_cloud/file_5622", /* 5622 */
++	"reloc_cloud/file_5623", /* 5623 */
++	"reloc_cloud/file_5624", /* 5624 */
++	"reloc_cloud/file_5625", /* 5625 */
++	"reloc_cloud/file_5626", /* 5626 */
++	"reloc_cloud/file_5627", /* 5627 */
++	"reloc_cloud/file_5628", /* 5628 */
++	"reloc_cloud/file_5629", /* 5629 */
++	"reloc_cloud/file_5630", /* 5630 */
++	"reloc_cloud/file_5631", /* 5631 */
++	"reloc_cloud/file_5632", /* 5632 */
++	"reloc_cloud/file_5633", /* 5633 */
++	"reloc_cloud/file_5634", /* 5634 */
++	"reloc_cloud/file_5635", /* 5635 */
++	"reloc_cloud/file_5636", /* 5636 */
++	"reloc_cloud/file_5637", /* 5637 */
++	"reloc_cloud/file_5638", /* 5638 */
++	"reloc_cloud/file_5639", /* 5639 */
++	"reloc_cloud/file_5640", /* 5640 */
++	"reloc_cloud/file_5641", /* 5641 */
++	"reloc_cloud/file_5642", /* 5642 */
++	"reloc_cloud/file_5643", /* 5643 */
++	"reloc_cloud/file_5644", /* 5644 */
++	"reloc_cloud/file_5645", /* 5645 */
++	"reloc_cloud/file_5646", /* 5646 */
++	"reloc_cloud/file_5647", /* 5647 */
++	"reloc_cloud/file_5648", /* 5648 */
++	"reloc_cloud/file_5649", /* 5649 */
++	"reloc_cloud/file_5650", /* 5650 */
++	"reloc_cloud/file_5651", /* 5651 */
++	"reloc_cloud/file_5652", /* 5652 */
++	"reloc_cloud/file_5653", /* 5653 */
++	"reloc_cloud/file_5654", /* 5654 */
++	"reloc_cloud/file_5655", /* 5655 */
++	"reloc_cloud/file_5656", /* 5656 */
++	"reloc_cloud/file_5657", /* 5657 */
++	"reloc_cloud/file_5658", /* 5658 */
++	"reloc_cloud/file_5659", /* 5659 */
++	"reloc_cloud/file_5660", /* 5660 */
++	"reloc_cloud/file_5661", /* 5661 */
++	"reloc_cloud/file_5662", /* 5662 */
++	"reloc_cloud/file_5663", /* 5663 */
++	"reloc_cloud/file_5664", /* 5664 */
++	"reloc_cloud/file_5665", /* 5665 */
++	"reloc_cloud/file_5666", /* 5666 */
++	"reloc_cloud/file_5667", /* 5667 */
++	"reloc_cloud/file_5668", /* 5668 */
++	"reloc_cloud/file_5669", /* 5669 */
++	"reloc_cloud/file_5670", /* 5670 */
++	"reloc_cloud/file_5671", /* 5671 */
++	"reloc_cloud/file_5672", /* 5672 */
++	"reloc_cloud/file_5673", /* 5673 */
++	"reloc_cloud/file_5674", /* 5674 */
++	"reloc_cloud/file_5675", /* 5675 */
++	"reloc_cloud/file_5676", /* 5676 */
++	"reloc_cloud/file_5677", /* 5677 */
++	"reloc_cloud/file_5678", /* 5678 */
++	"reloc_cloud/file_5679", /* 5679 */
++	"reloc_cloud/file_5680", /* 5680 */
++	"reloc_cloud/file_5681", /* 5681 */
++	"reloc_cloud/file_5682", /* 5682 */
++	"reloc_cloud/file_5683", /* 5683 */
++	"reloc_cloud/file_5684", /* 5684 */
++	"reloc_cloud/file_5685", /* 5685 */
++	"reloc_cloud/file_5686", /* 5686 */
++	"reloc_cloud/file_5687", /* 5687 */
++	"reloc_cloud/file_5688", /* 5688 */
++	"reloc_cloud/file_5689", /* 5689 */
++	"reloc_cloud/file_5690", /* 5690 */
++	"reloc_cloud/file_5691", /* 5691 */
++	"reloc_cloud/file_5692", /* 5692 */
++	"reloc_cloud/file_5693", /* 5693 */
++	"reloc_cloud/file_5694", /* 5694 */
++	"reloc_cloud/file_5695", /* 5695 */
++	"reloc_cloud/file_5696", /* 5696 */
++	"reloc_cloud/file_5697", /* 5697 */
++	"reloc_cloud/file_5698", /* 5698 */
++	"reloc_cloud/file_5699", /* 5699 */
++	"reloc_cloud/file_5700", /* 5700 */
++	"reloc_cloud/file_5701", /* 5701 */
++	"reloc_cloud/file_5702", /* 5702 */
++	"reloc_cloud/file_5703", /* 5703 */
++	"reloc_cloud/file_5704", /* 5704 */
++	"reloc_cloud/file_5705", /* 5705 */
++	"reloc_cloud/file_5706", /* 5706 */
++	"reloc_cloud/file_5707", /* 5707 */
++	"reloc_cloud/file_5708", /* 5708 */
++	"reloc_cloud/file_5709", /* 5709 */
++	"reloc_cloud/file_5710", /* 5710 */
++	"reloc_cloud/file_5711", /* 5711 */
++	"reloc_cloud/file_5712", /* 5712 */
++	"reloc_cloud/file_5713", /* 5713 */
++	"reloc_cloud/file_5714", /* 5714 */
++	"reloc_cloud/file_5715", /* 5715 */
++	"reloc_cloud/file_5716", /* 5716 */
++	"reloc_cloud/file_5717", /* 5717 */
++	"reloc_cloud/file_5718", /* 5718 */
++	"reloc_cloud/file_5719", /* 5719 */
++	"reloc_cloud/file_5720", /* 5720 */
++	"reloc_cloud/file_5721", /* 5721 */
++	"reloc_cloud/file_5722", /* 5722 */
++	"reloc_cloud/file_5723", /* 5723 */
++	"reloc_cloud/file_5724", /* 5724 */
++	"reloc_cloud/file_5725", /* 5725 */
++	"reloc_cloud/file_5726", /* 5726 */
++	"reloc_cloud/file_5727", /* 5727 */
++	"reloc_cloud/file_5728", /* 5728 */
++	"reloc_cloud/file_5729", /* 5729 */
++	"reloc_cloud/file_5730", /* 5730 */
++	"reloc_tifa/file_5731", /* 5731 */
++	"reloc_tifa/file_5732", /* 5732 */
++	"reloc_tifa/file_5733", /* 5733 */
++	"reloc_tifa/file_5734", /* 5734 */
++	"reloc_tifa/file_5735", /* 5735 */
++	"reloc_tifa/file_5736", /* 5736 */
++	"reloc_tifa/file_5737", /* 5737 */
++	"reloc_tifa/file_5738", /* 5738 */
++	"reloc_tifa/file_5739", /* 5739 */
++	"reloc_tifa/file_5740", /* 5740 */
++	"reloc_tifa/file_5741", /* 5741 */
++	"reloc_tifa/file_5742", /* 5742 */
++	"reloc_tifa/file_5743", /* 5743 */
++	"reloc_tifa/file_5744", /* 5744 */
++	"reloc_tifa/file_5745", /* 5745 */
++	"reloc_tifa/file_5746", /* 5746 */
++	"reloc_tifa/file_5747", /* 5747 */
++	"reloc_tifa/file_5748", /* 5748 */
++	"reloc_tifa/file_5749", /* 5749 */
++	"reloc_tifa/file_5750", /* 5750 */
++	"reloc_tifa/file_5751", /* 5751 */
++	"reloc_tifa/file_5752", /* 5752 */
++	"reloc_tifa/file_5753", /* 5753 */
++	"reloc_tifa/file_5754", /* 5754 */
++	"reloc_tifa/file_5755", /* 5755 */
++	"reloc_tifa/file_5756", /* 5756 */
++	"reloc_tifa/file_5757", /* 5757 */
++	"reloc_tifa/file_5758", /* 5758 */
++	"reloc_tifa/file_5759", /* 5759 */
++	"reloc_tifa/file_5760", /* 5760 */
++	"reloc_tifa/file_5761", /* 5761 */
++	"reloc_tifa/file_5762", /* 5762 */
++	"reloc_tifa/file_5763", /* 5763 */
++	"reloc_tifa/file_5764", /* 5764 */
++	"reloc_tifa/file_5765", /* 5765 */
++	"reloc_tifa/file_5766", /* 5766 */
++	"reloc_tifa/file_5767", /* 5767 */
++	"reloc_tifa/file_5768", /* 5768 */
++	"reloc_tifa/file_5769", /* 5769 */
++	"reloc_tifa/file_5770", /* 5770 */
++	"reloc_tifa/file_5771", /* 5771 */
++	"reloc_tifa/file_5772", /* 5772 */
++	"reloc_tifa/file_5773", /* 5773 */
++	"reloc_tifa/file_5774", /* 5774 */
++	"reloc_tifa/file_5775", /* 5775 */
++	"reloc_tifa/file_5776", /* 5776 */
++	"reloc_tifa/file_5777", /* 5777 */
++	"reloc_tifa/file_5778", /* 5778 */
++	"reloc_tifa/file_5779", /* 5779 */
++	"reloc_tifa/file_5780", /* 5780 */
++	"reloc_tifa/file_5781", /* 5781 */
++	"reloc_tifa/file_5782", /* 5782 */
++	"reloc_tifa/file_5783", /* 5783 */
++	"reloc_tifa/file_5784", /* 5784 */
++	"reloc_tifa/file_5785", /* 5785 */
++	"reloc_tifa/file_5786", /* 5786 */
++	"reloc_tifa/file_5787", /* 5787 */
++	"reloc_tifa/file_5788", /* 5788 */
++	"reloc_tifa/file_5789", /* 5789 */
++	"reloc_tifa/file_5790", /* 5790 */
++	"reloc_tifa/file_5791", /* 5791 */
++	"reloc_tifa/file_5792", /* 5792 */
++	"reloc_tifa/file_5793", /* 5793 */
++	"reloc_tifa/file_5794", /* 5794 */
++	"reloc_tifa/file_5795", /* 5795 */
++	"reloc_tifa/file_5796", /* 5796 */
++	"reloc_tifa/file_5797", /* 5797 */
++	"reloc_tifa/file_5798", /* 5798 */
++	"reloc_tifa/file_5799", /* 5799 */
++	"reloc_tifa/file_5800", /* 5800 */
++	"reloc_tifa/file_5801", /* 5801 */
++	"reloc_tifa/file_5802", /* 5802 */
++	"reloc_tifa/file_5803", /* 5803 */
++	"reloc_tifa/file_5804", /* 5804 */
++	"reloc_tifa/file_5805", /* 5805 */
++	"reloc_tifa/file_5806", /* 5806 */
++	"reloc_tifa/file_5807", /* 5807 */
++	"reloc_tifa/file_5808", /* 5808 */
++	"reloc_tifa/file_5809", /* 5809 */
++	"reloc_tifa/file_5810", /* 5810 */
++	"reloc_tifa/file_5811", /* 5811 */
++	"reloc_tifa/file_5812", /* 5812 */
++	"reloc_tifa/file_5813", /* 5813 */
++	"reloc_tifa/file_5814", /* 5814 */
++	"reloc_tifa/file_5815", /* 5815 */
++	"reloc_tifa/file_5816", /* 5816 */
++	"reloc_tifa/file_5817", /* 5817 */
++	"reloc_tifa/file_5818", /* 5818 */
++	"reloc_tifa/file_5819", /* 5819 */
++	"reloc_tifa/file_5820", /* 5820 */
++	"reloc_tifa/file_5821", /* 5821 */
++	"reloc_tifa/file_5822", /* 5822 */
++	"reloc_tifa/file_5823", /* 5823 */
++	"reloc_tifa/file_5824", /* 5824 */
++	"reloc_tifa/file_5825", /* 5825 */
++	"reloc_tifa/file_5826", /* 5826 */
++	"reloc_tifa/file_5827", /* 5827 */
++	"reloc_tifa/file_5828", /* 5828 */
++	"reloc_tifa/file_5829", /* 5829 */
++	"reloc_tifa/file_5830", /* 5830 */
++	"reloc_tifa/file_5831", /* 5831 */
++	"reloc_tifa/file_5832", /* 5832 */
++	"reloc_tifa/file_5833", /* 5833 */
++	"reloc_tifa/file_5834", /* 5834 */
++	"reloc_tifa/file_5835", /* 5835 */
++	"reloc_tifa/file_5836", /* 5836 */
++	"reloc_tifa/file_5837", /* 5837 */
++	"reloc_tifa/file_5838", /* 5838 */
++	"reloc_tifa/file_5839", /* 5839 */
++	"reloc_tifa/file_5840", /* 5840 */
++	"reloc_tifa/file_5841", /* 5841 */
++	"reloc_tifa/file_5842", /* 5842 */
++	"reloc_tifa/file_5843", /* 5843 */
++	"reloc_tifa/file_5844", /* 5844 */
++	"reloc_tifa/file_5845", /* 5845 */
++	"reloc_tifa/file_5846", /* 5846 */
++	"reloc_tifa/file_5847", /* 5847 */
++	"reloc_tifa/file_5848", /* 5848 */
++	"reloc_tifa/file_5849", /* 5849 */
++	"reloc_tifa/file_5850", /* 5850 */
++	"reloc_tifa/file_5851", /* 5851 */
++	"reloc_tifa/file_5852", /* 5852 */
++	"reloc_tifa/file_5853", /* 5853 */
++	"reloc_tifa/file_5854", /* 5854 */
++	"reloc_tifa/file_5855", /* 5855 */
++	"reloc_tifa/file_5856", /* 5856 */
++	"reloc_tifa/file_5857", /* 5857 */
++	"reloc_tifa/file_5858", /* 5858 */
++	"reloc_tifa/file_5859", /* 5859 */
++	"reloc_tifa/file_5860", /* 5860 */
++	"reloc_tifa/file_5861", /* 5861 */
++	"reloc_tifa/file_5862", /* 5862 */
++	"reloc_tifa/file_5863", /* 5863 */
++	"reloc_tifa/file_5864", /* 5864 */
++	"reloc_tifa/file_5865", /* 5865 */
++	"reloc_tifa/file_5866", /* 5866 */
++	"reloc_tifa/file_5867", /* 5867 */
++	"reloc_tifa/file_5868", /* 5868 */
++	"reloc_tifa/file_5869", /* 5869 */
++	"reloc_tifa/file_5870", /* 5870 */
++	"reloc_tifa/file_5871", /* 5871 */
++	"reloc_tifa/file_5872", /* 5872 */
++	"reloc_tifa/file_5873", /* 5873 */
++	"reloc_tifa/file_5874", /* 5874 */
++	"reloc_tifa/file_5875", /* 5875 */
++	"reloc_tifa/file_5876", /* 5876 */
++	"reloc_tifa/file_5877", /* 5877 */
++	"reloc_tifa/file_5878", /* 5878 */
++	"reloc_tifa/file_5879", /* 5879 */
++	"reloc_tifa/file_5880", /* 5880 */
++	"reloc_tifa/file_5881", /* 5881 */
++	"reloc_tifa/file_5882", /* 5882 */
++	"reloc_tifa/file_5883", /* 5883 */
++	"reloc_tifa/file_5884", /* 5884 */
++	"reloc_tifa/file_5885", /* 5885 */
++	"reloc_tifa/file_5886", /* 5886 */
++	"reloc_tifa/file_5887", /* 5887 */
++	"reloc_tifa/file_5888", /* 5888 */
++	"reloc_tifa/file_5889", /* 5889 */
++	"reloc_tifa/file_5890", /* 5890 */
++	"reloc_tifa/file_5891", /* 5891 */
++	"reloc_tifa/file_5892", /* 5892 */
++	"reloc_tifa/file_5893", /* 5893 */
++	"reloc_tifa/file_5894", /* 5894 */
++	"reloc_tifa/file_5895", /* 5895 */
++	"reloc_tifa/file_5896", /* 5896 */
++	"reloc_tifa/file_5897", /* 5897 */
++	"reloc_tifa/file_5898", /* 5898 */
++	"reloc_tifa/file_5899", /* 5899 */
++	"reloc_tifa/file_5900", /* 5900 */
++	"reloc_tifa/file_5901", /* 5901 */
++	"reloc_tifa/file_5902", /* 5902 */
++	"reloc_tifa/file_5903", /* 5903 */
++	"reloc_tifa/file_5904", /* 5904 */
++	"reloc_tifa/file_5905", /* 5905 */
++	"reloc_tifa/file_5906", /* 5906 */
++	"reloc_tifa/file_5907", /* 5907 */
++	"reloc_gex/file_5908", /* 5908 */
++	"reloc_gex/file_5909", /* 5909 */
++	"reloc_gex/file_5910", /* 5910 */
++	"reloc_gex/file_5911", /* 5911 */
++	"reloc_gex/file_5912", /* 5912 */
++	"reloc_gex/file_5913", /* 5913 */
++	"reloc_gex/file_5914", /* 5914 */
++	"reloc_gex/file_5915", /* 5915 */
++	"reloc_gex/file_5916", /* 5916 */
++	"reloc_gex/file_5917", /* 5917 */
++	"reloc_gex/file_5918", /* 5918 */
++	"reloc_gex/file_5919", /* 5919 */
++	"reloc_gex/file_5920", /* 5920 */
++	"reloc_gex/file_5921", /* 5921 */
++	"reloc_gex/file_5922", /* 5922 */
++	"reloc_gex/file_5923", /* 5923 */
++	"reloc_gex/file_5924", /* 5924 */
++	"reloc_gex/file_5925", /* 5925 */
++	"reloc_gex/file_5926", /* 5926 */
++	"reloc_gex/file_5927", /* 5927 */
++	"reloc_gex/file_5928", /* 5928 */
++	"reloc_gex/file_5929", /* 5929 */
++	"reloc_gex/file_5930", /* 5930 */
++	"reloc_gex/file_5931", /* 5931 */
++	"reloc_gex/file_5932", /* 5932 */
++	"reloc_gex/file_5933", /* 5933 */
++	"reloc_gex/file_5934", /* 5934 */
++	"reloc_gex/file_5935", /* 5935 */
++	"reloc_gex/file_5936", /* 5936 */
++	"reloc_gex/file_5937", /* 5937 */
++	"reloc_gex/file_5938", /* 5938 */
++	"reloc_gex/file_5939", /* 5939 */
++	"reloc_gex/file_5940", /* 5940 */
++	"reloc_gex/file_5941", /* 5941 */
++	"reloc_gex/file_5942", /* 5942 */
++	"reloc_gex/file_5943", /* 5943 */
++	"reloc_gex/file_5944", /* 5944 */
++	"reloc_gex/file_5945", /* 5945 */
++	"reloc_gex/file_5946", /* 5946 */
++	"reloc_gex/file_5947", /* 5947 */
++	"reloc_gex/file_5948", /* 5948 */
++	"reloc_gex/file_5949", /* 5949 */
++	"reloc_gex/file_5950", /* 5950 */
++	"reloc_gex/file_5951", /* 5951 */
++	"reloc_gex/file_5952", /* 5952 */
++	"reloc_gex/file_5953", /* 5953 */
++	"reloc_gex/file_5954", /* 5954 */
++	"reloc_gex/file_5955", /* 5955 */
++	"reloc_gex/file_5956", /* 5956 */
++	"reloc_gex/file_5957", /* 5957 */
++	"reloc_gex/file_5958", /* 5958 */
++	"reloc_gex/file_5959", /* 5959 */
++	"reloc_gex/file_5960", /* 5960 */
++	"reloc_gex/file_5961", /* 5961 */
++	"reloc_gex/file_5962", /* 5962 */
++	"reloc_gex/file_5963", /* 5963 */
++	"reloc_gex/file_5964", /* 5964 */
++	"reloc_gex/file_5965", /* 5965 */
++	"reloc_gex/file_5966", /* 5966 */
++	"reloc_gex/file_5967", /* 5967 */
++	"reloc_gex/file_5968", /* 5968 */
++	"reloc_gex/file_5969", /* 5969 */
++	"reloc_gex/file_5970", /* 5970 */
++	"reloc_gex/file_5971", /* 5971 */
++	"reloc_gex/file_5972", /* 5972 */
++	"reloc_gex/file_5973", /* 5973 */
++	"reloc_gex/file_5974", /* 5974 */
++	"reloc_gex/file_5975", /* 5975 */
++	"reloc_gex/file_5976", /* 5976 */
++	"reloc_gex/file_5977", /* 5977 */
++	"reloc_gex/file_5978", /* 5978 */
++	"reloc_gex/file_5979", /* 5979 */
++	"reloc_gex/file_5980", /* 5980 */
++	"reloc_gex/file_5981", /* 5981 */
++	"reloc_gex/file_5982", /* 5982 */
++	"reloc_gex/file_5983", /* 5983 */
++	"reloc_gex/file_5984", /* 5984 */
++	"reloc_gex/file_5985", /* 5985 */
++	"reloc_gex/file_5986", /* 5986 */
++	"reloc_gex/file_5987", /* 5987 */
++	"reloc_gex/file_5988", /* 5988 */
++	"reloc_gex/file_5989", /* 5989 */
++	"reloc_gex/file_5990", /* 5990 */
++	"reloc_gex/file_5991", /* 5991 */
++	"reloc_gex/file_5992", /* 5992 */
++	"reloc_gex/file_5993", /* 5993 */
++	"reloc_gex/file_5994", /* 5994 */
++	"reloc_gex/file_5995", /* 5995 */
++	"reloc_gex/file_5996", /* 5996 */
++	"reloc_gex/file_5997", /* 5997 */
++	"reloc_gex/file_5998", /* 5998 */
++	"reloc_gex/file_5999", /* 5999 */
++	"reloc_gex/file_6000", /* 6000 */
++	"reloc_gex/file_6001", /* 6001 */
++	"reloc_gex/file_6002", /* 6002 */
++	"reloc_gex/file_6003", /* 6003 */
++	"reloc_gex/file_6004", /* 6004 */
++	"reloc_gex/file_6005", /* 6005 */
++	"reloc_gex/file_6006", /* 6006 */
++	"reloc_gex/file_6007", /* 6007 */
++	"reloc_gex/file_6008", /* 6008 */
++	"reloc_gex/file_6009", /* 6009 */
++	"reloc_gex/file_6010", /* 6010 */
++	"reloc_gex/file_6011", /* 6011 */
++	"reloc_gex/file_6012", /* 6012 */
++	"reloc_gex/file_6013", /* 6013 */
++	"reloc_gex/file_6014", /* 6014 */
++	"reloc_gex/file_6015", /* 6015 */
++	"reloc_gex/file_6016", /* 6016 */
++	"reloc_gex/file_6017", /* 6017 */
++	"reloc_gex/file_6018", /* 6018 */
++	"reloc_gex/file_6019", /* 6019 */
++	"reloc_gex/file_6020", /* 6020 */
++	"reloc_gex/file_6021", /* 6021 */
++	"reloc_gex/file_6022", /* 6022 */
++	"reloc_gex/file_6023", /* 6023 */
++	"reloc_gex/file_6024", /* 6024 */
++	"reloc_gex/file_6025", /* 6025 */
++	"reloc_gex/file_6026", /* 6026 */
++	"reloc_gex/file_6027", /* 6027 */
++	"reloc_gex/file_6028", /* 6028 */
++	"reloc_gex/file_6029", /* 6029 */
++	"reloc_gex/file_6030", /* 6030 */
++	"reloc_gex/file_6031", /* 6031 */
++	"reloc_gex/file_6032", /* 6032 */
++	"reloc_gex/file_6033", /* 6033 */
++	"reloc_gex/file_6034", /* 6034 */
++	"reloc_gex/file_6035", /* 6035 */
++	"reloc_gex/file_6036", /* 6036 */
++	"reloc_gex/file_6037", /* 6037 */
++	"reloc_gex/file_6038", /* 6038 */
++	"reloc_gex/file_6039", /* 6039 */
++	"reloc_gex/file_6040", /* 6040 */
++	"reloc_gex/file_6041", /* 6041 */
++	"reloc_gex/file_6042", /* 6042 */
++	"reloc_gex/file_6043", /* 6043 */
++	"reloc_gex/file_6044", /* 6044 */
++	"reloc_gex/file_6045", /* 6045 */
++	"reloc_gex/file_6046", /* 6046 */
++	"reloc_gex/file_6047", /* 6047 */
++	"reloc_gex/file_6048", /* 6048 */
++	"reloc_gex/file_6049", /* 6049 */
++	"reloc_gex/file_6050", /* 6050 */
++	"reloc_gex/file_6051", /* 6051 */
++	"reloc_gex/file_6052", /* 6052 */
++	"reloc_gex/file_6053", /* 6053 */
++	"reloc_gex/file_6054", /* 6054 */
++	"reloc_gex/file_6055", /* 6055 */
++	"reloc_gex/file_6056", /* 6056 */
++	"reloc_gex/file_6057", /* 6057 */
++	"reloc_gex/file_6058", /* 6058 */
++	"reloc_gex/file_6059", /* 6059 */
++	"reloc_gex/file_6060", /* 6060 */
++	"reloc_gex/file_6061", /* 6061 */
++	"reloc_gex/file_6062", /* 6062 */
++	"reloc_gex/file_6063", /* 6063 */
++	"reloc_gex/file_6064", /* 6064 */
++	"reloc_gex/file_6065", /* 6065 */
++	"reloc_channels/file_6066", /* 6066 */
++	"reloc_channels/file_6067", /* 6067 */
++	"reloc_channels/file_6068", /* 6068 */
++	"reloc_channels/file_6069", /* 6069 */
++	"reloc_channels/file_6070", /* 6070 */
++	"reloc_channels/file_6071", /* 6071 */
++	"reloc_brian/file_6072", /* 6072 */
++	"reloc_brian/file_6073", /* 6073 */
++	"reloc_brian/file_6074", /* 6074 */
++	"reloc_brian/file_6075", /* 6075 */
++	"reloc_brian/file_6076", /* 6076 */
++	"reloc_brian/file_6077", /* 6077 */
++	"reloc_brian/file_6078", /* 6078 */
++	"reloc_brian/file_6079", /* 6079 */
++	"reloc_brian/file_6080", /* 6080 */
++	"reloc_brian/file_6081", /* 6081 */
++	"reloc_brian/file_6082", /* 6082 */
++	"reloc_brian/file_6083", /* 6083 */
++	"reloc_brian/file_6084", /* 6084 */
++	"reloc_brian/file_6085", /* 6085 */
++	"reloc_brian/file_6086", /* 6086 */
++	"reloc_brian/file_6087", /* 6087 */
++	"reloc_brian/file_6088", /* 6088 */
++	"reloc_brian/file_6089", /* 6089 */
++	"reloc_brian/file_6090", /* 6090 */
++	"reloc_brian/file_6091", /* 6091 */
++	"reloc_brian/file_6092", /* 6092 */
++	"reloc_brian/file_6093", /* 6093 */
++	"reloc_brian/file_6094", /* 6094 */
++	"reloc_brian/file_6095", /* 6095 */
++	"reloc_brian/file_6096", /* 6096 */
++	"reloc_brian/file_6097", /* 6097 */
++	"reloc_brian/file_6098", /* 6098 */
++	"reloc_brian/file_6099", /* 6099 */
++	"reloc_brian/file_6100", /* 6100 */
++	"reloc_brian/file_6101", /* 6101 */
++	"reloc_brian/file_6102", /* 6102 */
++	"reloc_brian/file_6103", /* 6103 */
++	"reloc_brian/file_6104", /* 6104 */
++	"reloc_brian/file_6105", /* 6105 */
++	"reloc_brian/file_6106", /* 6106 */
++	"reloc_brian/file_6107", /* 6107 */
++	"reloc_brian/file_6108", /* 6108 */
++	"reloc_brian/file_6109", /* 6109 */
++	"reloc_brian/file_6110", /* 6110 */
++	"reloc_brian/file_6111", /* 6111 */
++	"reloc_brian/file_6112", /* 6112 */
++	"reloc_brian/file_6113", /* 6113 */
++	"reloc_brian/file_6114", /* 6114 */
++	"reloc_brian/file_6115", /* 6115 */
++	"reloc_brian/file_6116", /* 6116 */
++	"reloc_brian/file_6117", /* 6117 */
++	"reloc_brian/file_6118", /* 6118 */
++	"reloc_brian/file_6119", /* 6119 */
++	"reloc_brian/file_6120", /* 6120 */
++	"reloc_brian/file_6121", /* 6121 */
++	"reloc_brian/file_6122", /* 6122 */
++	"reloc_brian/file_6123", /* 6123 */
++	"reloc_shantae/file_6124", /* 6124 */
++	"reloc_shantae/file_6125", /* 6125 */
++	"reloc_shantae/file_6126", /* 6126 */
++	"reloc_shantae/file_6127", /* 6127 */
++	"reloc_shantae/file_6128", /* 6128 */
++	"reloc_shantae/file_6129", /* 6129 */
++	"reloc_shantae/file_6130", /* 6130 */
++	"reloc_shantae/file_6131", /* 6131 */
++	"reloc_shantae/file_6132", /* 6132 */
++	"reloc_shantae/file_6133", /* 6133 */
++	"reloc_shantae/file_6134", /* 6134 */
++	"reloc_shantae/file_6135", /* 6135 */
++	"reloc_shantae/file_6136", /* 6136 */
++	"reloc_shantae/file_6137", /* 6137 */
++	"reloc_shantae/file_6138", /* 6138 */
++	"reloc_shantae/file_6139", /* 6139 */
++	"reloc_shantae/file_6140", /* 6140 */
++	"reloc_shantae/file_6141", /* 6141 */
++	"reloc_shantae/file_6142", /* 6142 */
++	"reloc_shantae/file_6143", /* 6143 */
++	"reloc_shantae/file_6144", /* 6144 */
++	"reloc_shantae/file_6145", /* 6145 */
++	"reloc_shantae/file_6146", /* 6146 */
++	"reloc_shantae/file_6147", /* 6147 */
++	"reloc_shantae/file_6148", /* 6148 */
++	"reloc_shantae/file_6149", /* 6149 */
++	"reloc_shantae/file_6150", /* 6150 */
++	"reloc_shantae/file_6151", /* 6151 */
++	"reloc_shantae/file_6152", /* 6152 */
++	"reloc_shantae/file_6153", /* 6153 */
++	"reloc_shantae/file_6154", /* 6154 */
++	"reloc_shantae/file_6155", /* 6155 */
++	"reloc_shantae/file_6156", /* 6156 */
++	"reloc_shantae/file_6157", /* 6157 */
++	"reloc_shantae/file_6158", /* 6158 */
++	"reloc_shantae/file_6159", /* 6159 */
++	"reloc_shantae/file_6160", /* 6160 */
++	"reloc_shantae/file_6161", /* 6161 */
++	"reloc_shantae/file_6162", /* 6162 */
++	"reloc_shantae/file_6163", /* 6163 */
++	"reloc_shantae/file_6164", /* 6164 */
++	"reloc_shantae/file_6165", /* 6165 */
++	"reloc_shantae/file_6166", /* 6166 */
++	"reloc_shantae/file_6167", /* 6167 */
++	"reloc_shantae/file_6168", /* 6168 */
++	"reloc_shantae/file_6169", /* 6169 */
++	"reloc_shantae/file_6170", /* 6170 */
++	"reloc_shantae/file_6171", /* 6171 */
++	"reloc_shantae/file_6172", /* 6172 */
++	"reloc_shantae/file_6173", /* 6173 */
++	"reloc_shantae/file_6174", /* 6174 */
++	"reloc_shantae/file_6175", /* 6175 */
++	"reloc_shantae/file_6176", /* 6176 */
++	"reloc_shantae/file_6177", /* 6177 */
++	"reloc_shantae/file_6178", /* 6178 */
++	"reloc_shantae/file_6179", /* 6179 */
++	"reloc_shantae/file_6180", /* 6180 */
++	"reloc_shantae/file_6181", /* 6181 */
++	"reloc_shantae/file_6182", /* 6182 */
++	"reloc_shantae/file_6183", /* 6183 */
++	"reloc_shantae/file_6184", /* 6184 */
++	"reloc_shantae/file_6185", /* 6185 */
++	"reloc_shantae/file_6186", /* 6186 */
++	"reloc_shantae/file_6187", /* 6187 */
++	"reloc_shantae/file_6188", /* 6188 */
++	"reloc_shantae/file_6189", /* 6189 */
++	"reloc_shantae/file_6190", /* 6190 */
++	"reloc_shantae/file_6191", /* 6191 */
++	"reloc_shantae/file_6192", /* 6192 */
++	"reloc_shantae/file_6193", /* 6193 */
++	"reloc_shantae/file_6194", /* 6194 */
++	"reloc_shantae/file_6195", /* 6195 */
++	"reloc_shantae/file_6196", /* 6196 */
++	"reloc_shantae/file_6197", /* 6197 */
++	"reloc_shantae/file_6198", /* 6198 */
++	"reloc_shantae/file_6199", /* 6199 */
++	"reloc_shantae/file_6200", /* 6200 */
++	"reloc_shantae/file_6201", /* 6201 */
++	"reloc_shantae/file_6202", /* 6202 */
++	"reloc_shantae/file_6203", /* 6203 */
++	"reloc_shantae/file_6204", /* 6204 */
++	"reloc_shantae/file_6205", /* 6205 */
++	"reloc_shantae/file_6206", /* 6206 */
++	"reloc_shantae/file_6207", /* 6207 */
++	"reloc_shantae/file_6208", /* 6208 */
++	"reloc_shantae/file_6209", /* 6209 */
++	"reloc_shantae/file_6210", /* 6210 */
++	"reloc_shantae/file_6211", /* 6211 */
++	"reloc_shantae/file_6212", /* 6212 */
++	"reloc_shantae/file_6213", /* 6213 */
++	"reloc_shantae/file_6214", /* 6214 */
++	"reloc_shantae/file_6215", /* 6215 */
++	"reloc_shantae/file_6216", /* 6216 */
++	"reloc_shantae/file_6217", /* 6217 */
++	"reloc_shantae/file_6218", /* 6218 */
++	"reloc_shantae/file_6219", /* 6219 */
++	"reloc_shantae/file_6220", /* 6220 */
++	"reloc_shantae/file_6221", /* 6221 */
++	"reloc_shantae/file_6222", /* 6222 */
++	"reloc_shantae/file_6223", /* 6223 */
++	"reloc_shantae/file_6224", /* 6224 */
++	"reloc_shantae/file_6225", /* 6225 */
++	"reloc_shantae/file_6226", /* 6226 */
++	"reloc_shantae/file_6227", /* 6227 */
++	"reloc_shantae/file_6228", /* 6228 */
++	"reloc_shantae/file_6229", /* 6229 */
++	"reloc_shantae/file_6230", /* 6230 */
++	"reloc_shantae/file_6231", /* 6231 */
++	"reloc_shantae/file_6232", /* 6232 */
++	"reloc_shantae/file_6233", /* 6233 */
++	"reloc_shantae/file_6234", /* 6234 */
++	"reloc_shantae/file_6235", /* 6235 */
++	"reloc_shantae/file_6236", /* 6236 */
++	"reloc_shantae/file_6237", /* 6237 */
++	"reloc_shantae/file_6238", /* 6238 */
++	"reloc_shantae/file_6239", /* 6239 */
++	"reloc_shantae/file_6240", /* 6240 */
++	"reloc_shantae/file_6241", /* 6241 */
++	"reloc_shantae/file_6242", /* 6242 */
++	"reloc_shantae/file_6243", /* 6243 */
++	"reloc_shantae/file_6244", /* 6244 */
++	"reloc_shantae/file_6245", /* 6245 */
++	"reloc_shantae/file_6246", /* 6246 */
++	"reloc_shantae/file_6247", /* 6247 */
++	"reloc_shantae/file_6248", /* 6248 */
++	"reloc_shantae/file_6249", /* 6249 */
++	"reloc_shantae/file_6250", /* 6250 */
++	"reloc_shantae/file_6251", /* 6251 */
++	"reloc_shantae/file_6252", /* 6252 */
++	"reloc_shantae/file_6253", /* 6253 */
++	"reloc_shantae/file_6254", /* 6254 */
++	"reloc_shantae/file_6255", /* 6255 */
++	"reloc_shantae/file_6256", /* 6256 */
++	"reloc_shantae/file_6257", /* 6257 */
++	"reloc_shantae/file_6258", /* 6258 */
++	"reloc_shantae/file_6259", /* 6259 */
++	"reloc_shantae/file_6260", /* 6260 */
++	"reloc_shantae/file_6261", /* 6261 */
++	"reloc_shantae/file_6262", /* 6262 */
++	"reloc_shantae/file_6263", /* 6263 */
++	"reloc_shantae/file_6264", /* 6264 */
++	"reloc_shantae/file_6265", /* 6265 */
++	"reloc_shantae/file_6266", /* 6266 */
++	"reloc_shantae/file_6267", /* 6267 */
++	"reloc_shantae/file_6268", /* 6268 */
++	"reloc_shantae/file_6269", /* 6269 */
++	"reloc_shantae/file_6270", /* 6270 */
++	"reloc_shantae/file_6271", /* 6271 */
++	"reloc_shantae/file_6272", /* 6272 */
++	"reloc_shantae/file_6273", /* 6273 */
++	"reloc_shantae/file_6274", /* 6274 */
++	"reloc_shantae/file_6275", /* 6275 */
++	"reloc_shantae/file_6276", /* 6276 */
++	"reloc_shantae/file_6277", /* 6277 */
++	"reloc_shantae/file_6278", /* 6278 */
++	"reloc_shantae/file_6279", /* 6279 */
++	"reloc_shantae/file_6280", /* 6280 */
++	"reloc_shantae/file_6281", /* 6281 */
++	"reloc_shantae/file_6282", /* 6282 */
++	"reloc_shantae/file_6283", /* 6283 */
++	"reloc_shantae/file_6284", /* 6284 */
++	"reloc_shantae/file_6285", /* 6285 */
++	"reloc_shantae/file_6286", /* 6286 */
++	"reloc_shantae/file_6287", /* 6287 */
++	"reloc_shantae/file_6288", /* 6288 */
++	"reloc_shantae/file_6289", /* 6289 */
++	"reloc_shantae/file_6290", /* 6290 */
++	"reloc_shantae/file_6291", /* 6291 */
++	"reloc_shantae/file_6292", /* 6292 */
++	"reloc_shantae/file_6293", /* 6293 */
++	"reloc_shantae/file_6294", /* 6294 */
++	"reloc_shantae/file_6295", /* 6295 */
++	"reloc_shantae/file_6296", /* 6296 */
++	"reloc_shantae/file_6297", /* 6297 */
+ };
+diff --git a/port/resource/RelocFileTable.remix.h b/port/resource/RelocFileTable.remix.h
+index d1d9517..71559fd 100644
+--- a/port/resource/RelocFileTable.remix.h
++++ b/port/resource/RelocFileTable.remix.h
+@@ -1,6 +1,6 @@
+ #pragma once
+ 
+-#define RELOC_FILE_COUNT 5455
++#define RELOC_FILE_COUNT 6298
+ 
+ #ifdef __cplusplus
+ extern "C" {
+diff --git a/tests/remix/test_1p_coop_rules.c b/tests/remix/test_1p_coop_rules.c
+index c307b5c..5456d83 100644
+--- a/tests/remix/test_1p_coop_rules.c
++++ b/tests/remix/test_1p_coop_rules.c
+@@ -63,6 +63,24 @@ static void testOptionStopsAtBothEnds(void)
+     CHECK_EQ(0, mnPlayersCoopRulesStepValue(0, -1, 4));
+ }
+ 
++static void testTimeTogglesFiveAndInfinite(void)
++{
++    CHECK_EQ(100, mnPlayersCoopRulesNextTimeValue(5));
++    CHECK_EQ(5, mnPlayersCoopRulesNextTimeValue(100));
++}
++
++static void testTimeArrowsMatchTheOnePPicker(void)
++{
++    const float y = 12.0F - 3.0F;
++    const float left_x = 140.0F - 20.0F;
++    const float right_x = 210.0F - 20.0F;
++
++    CHECK_EQ(-1, mnPlayersCoopRulesTimeArrowStep(left_x, y));
++    CHECK_EQ(1, mnPlayersCoopRulesTimeArrowStep(right_x, y));
++    CHECK_EQ(0, mnPlayersCoopRulesTimeArrowStep(left_x, y - 1.0F));
++    CHECK_EQ(0, mnPlayersCoopRulesTimeArrowStep(244.0F - 20.0F, y));
++}
++
+ void remixTest1PCoopRules(void)
+ {
+     printf("1p coop rules\n");
+@@ -72,4 +90,6 @@ void remixTest1PCoopRules(void)
+     RUN_TEST(testVersusScreenKeepsEverySlotOpen);
+     RUN_TEST(testArrowStepFollowsTheCursorTip);
+     RUN_TEST(testOptionStopsAtBothEnds);
++    RUN_TEST(testTimeTogglesFiveAndInfinite);
++    RUN_TEST(testTimeArrowsMatchTheOnePPicker);
+ }
+diff --git a/tests/remix/test_1p_game_rules.c b/tests/remix/test_1p_game_rules.c
+index 0e71c28..8d95b0a 100644
+--- a/tests/remix/test_1p_game_rules.c
++++ b/tests/remix/test_1p_game_rules.c
+@@ -173,7 +173,7 @@ static void testPolygonHumanOnAPolygonStageMakesTheEnemiesWearCostumeOne(void)
+     CHECK_EQ(1, sc1PRemixModePolygonTeamCostume(0, REMIX_ID_NMARIO, nGRRemixStage_BATTLEFIELD));
+     CHECK_EQ(1, sc1PRemixModePolygonTeamCostume(0, REMIX_ID_NNESS, nGRRemixStage_DUEL_ZONE));
+     CHECK_EQ(1, sc1PRemixModePolygonTeamCostume(0, REMIX_ID_NWARIO, nGRRemixStage_RACE_TO_THE_FINISH));
+-    CHECK_EQ(1, sc1PRemixModePolygonTeamCostume(0, REMIX_ID_NCRASH, nGRRemixStage_REMIX_RTTF));
++    CHECK_EQ(1, sc1PRemixModePolygonTeamCostume(0, REMIX_ID_NPEACH, nGRRemixStage_REMIX_RTTF));
+ }
+ 
+ static void testPolygonCostumeNeedsAPolygonHumanWithTheDefaultCostume(void)
+diff --git a/tests/remix/test_css_rules.c b/tests/remix/test_css_rules.c
+index c7aff80..c53fb8d 100644
+--- a/tests/remix/test_css_rules.c
++++ b/tests/remix/test_css_rules.c
+@@ -52,9 +52,10 @@ static void testBonusBookendEdges(void)
+ static void testBonusStepWrapsAtBothEnds(void)
+ {
+     CHECK_EQ(1, mnRemixCssBonusStep(0, 1));
+-    CHECK_EQ(9, mnRemixCssBonusStep(0, -1));
+-    CHECK_EQ(0, mnRemixCssBonusStep(9, 1));
+-    CHECK_EQ(8, mnRemixCssBonusStep(9, -1));
++    CHECK_EQ(12, mnRemixCssBonusStep(0, -1));
++    CHECK_EQ(0, mnRemixCssBonusStep(12, 1));
++    CHECK_EQ(11, mnRemixCssBonusStep(12, -1));
++    CHECK_EQ(12, mnRemixCssBonusStep(11, 1));
+     CHECK_EQ(5, mnRemixCssBonusStep(5, 0));
+ }
+ 
+@@ -102,9 +103,9 @@ static void testBonusRepeatReleaseRearmsTheNextPress(void)
+ static void testRandomPoolGrowsWithTheBonusFightersWhenTheToggleIsNotDefault(void)
+ {
+     CHECK_EQ(SLOT_COUNT, mnRemixCssRandomPoolSize(0, SLOT_COUNT));
+-    CHECK_EQ(SLOT_COUNT + 10, mnRemixCssRandomPoolSize(1, SLOT_COUNT));
+-    CHECK_EQ(SLOT_COUNT + 10, mnRemixCssRandomPoolSize(2, SLOT_COUNT));
+-    CHECK_EQ(SLOT_COUNT + 10, mnRemixCssRandomPoolSize(3, SLOT_COUNT));
++    CHECK_EQ(SLOT_COUNT + 11, mnRemixCssRandomPoolSize(1, SLOT_COUNT));
++    CHECK_EQ(SLOT_COUNT + 11, mnRemixCssRandomPoolSize(2, SLOT_COUNT));
++    CHECK_EQ(SLOT_COUNT + 11, mnRemixCssRandomPoolSize(3, SLOT_COUNT));
+ }
+ 
+ static void testRandomPoolBonusEntriesStartPastTheGrid(void)
+@@ -113,6 +114,7 @@ static void testRandomPoolBonusEntriesStartPastTheGrid(void)
+     CHECK_EQ(0, mnRemixCssRandomPoolIsBonus(29, SLOT_COUNT));
+     CHECK_EQ(1, mnRemixCssRandomPoolIsBonus(30, SLOT_COUNT));
+     CHECK_EQ(1, mnRemixCssRandomPoolIsBonus(39, SLOT_COUNT));
++    CHECK_EQ(1, mnRemixCssRandomPoolIsBonus(40, SLOT_COUNT));
+ }
+ 
+ static void testDpadPanelsAreSixtyNineApart(void)

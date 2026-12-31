@@ -11,10 +11,14 @@
 #include "native_perf.h"
 #include "native_display.h"
 #include "native_bottom.h"
+#include "port_menu_bridge.h"
 #include "native_io.h"
 #include "native_controls.h"
 #include "native_audio.h"
 #include "native_render_thread.h"
+#include "native_data.h"
+#include "rom_patch.h"
+#include "native_old3ds.h"
 
 extern void ssb_game_init(void),ssb_game_tick(void);
 extern void nativeAssetsShutdown(void);
@@ -34,7 +38,7 @@ volatile uint32_t native_test_cstick_active;
 volatile int32_t native_test_cstick_x,native_test_cstick_y;
 #if defined(SSB_BENCH)
 /* Release code with logging, metrics and scripted input, configured from
- * sdmc:/3ds/ssb64/bench.txt instead of a debugger. Never shipped. */
+ * sdmc:/3ds/smashremix/bench.txt instead of a debugger. Never shipped. */
 volatile uint32_t ssb_test_frame_limit;
 volatile uint32_t ssb_test_inputs=1;
 volatile uint32_t ssb_test_logging=1;
@@ -77,18 +81,28 @@ volatile uint32_t native_fps_tenths,native_fps_updates;
 static uint64_t fpsWindow;
 static uint32_t fpsDisplayLists;
 static aptHookCookie performanceAptHook;
+static volatile int sAppClosing;
+static void markAppClosing(void) {sAppClosing=1;native_app_closing=1;}
 static void performanceAptEvent(APT_HookType hook,void* unused) {
-    if(hook==APTHOOK_ONSUSPEND){nativeIoDrain();nativePerfResetClock();}
+    /* HOME suspend still has FS, so persist options there. aptMainLoop only
+     * returns after a close request; libctru then runs APTHOOK_ONEXIT from
+     * aptExit, after fsExit(), and sdmc/romfs fopen crashes on hardware. */
+    if(hook==APTHOOK_ONSUSPEND){
+        portMenuSaveOptions();nativePerfFinish("home");nativeIoDrain();nativePerfResetClock();
+    }
+    if(hook==APTHOOK_ONEXIT)markAppClosing();
     if(hook==APTHOOK_ONRESTORE)nativePerfResetClock();
 }
+static unsigned oldSkippedTotal;
 static void updateFps(uint64_t now) {
     uint64_t elapsed=now-fpsWindow;
     if(elapsed<SYSCLOCK_ARM11/2)return;
     /* Count presented game frames, not eyes or simulation ticks. Update only
      * twice per second and flush only the CPU-owned bottom framebuffer. */
-    native_fps_tenths=((uint64_t)(ssb_display_lists-fpsDisplayLists)*10*SYSCLOCK_ARM11+elapsed/2)/elapsed;
+    unsigned drawn=ssb_display_lists-oldSkippedTotal; /* old 3DS: frames really drawn */
+    native_fps_tenths=((uint64_t)(drawn-fpsDisplayLists)*10*SYSCLOCK_ARM11+elapsed/2)/elapsed;
     native_fps_updates++;
-    fpsDisplayLists=ssb_display_lists;fpsWindow=now;
+    fpsDisplayLists=drawn;fpsWindow=now;
 
 }
 static void captureDspCallback(void* unused) {
@@ -140,21 +154,80 @@ void native_read_pad(uint16_t* b,int8_t* x,int8_t* y) {
         *b=0;*x=0;*y=0;
         for(unsigned i=0;i<testInputCount;i++){
             struct TestInput* p=&testInput[i];
-            if(ssb_frame_count>=p->begin&&ssb_frame_count<p->end){*b=p->buttons;*x=p->x;*y=p->y;}
+            if(!(p->buttons&0x100000)&&ssb_frame_count>=p->begin&&ssb_frame_count<p->end){*b=p->buttons;*x=p->x;*y=p->y;}
         }
     }
     if(ssb_test_active){*b=ssb_test_buttons;*x=ssb_test_stick_x;*y=ssb_test_stick_y;}
+    if(native_bottom_menu_open){*b=0;*x=0;*y=0;}
 }
+#ifdef SSB_BENCH
+/* Lines with 0x100000 are the second player's. */
+bool native_test_second_pad(uint16_t* b,int8_t* x,int8_t* y) {
+    bool any=false;
+    for(unsigned i=0;i<testInputCount;i++){
+        struct TestInput* p=&testInput[i];
+        if(!(p->buttons&0x100000))continue;
+        any=true;
+        if(ssb_frame_count>=p->begin&&ssb_frame_count<p->end){*b=p->buttons;*x=p->x;*y=p->y;}
+    }
+    return any;
+}
+/* test-input bits above the N64 pad drive the options menu in bench runs:
+ * 0x10000 SELECT, 0x20000 previous page, 0x40000 next page. */
+static void testMenuInput(void){
+    static bool select;unsigned bits=0,keys=0;
+    for(unsigned i=0;i<testInputCount;i++){
+        struct TestInput* p=&testInput[i];
+        if(ssb_frame_count>=p->begin&&ssb_frame_count<p->end)bits=p->buttons;
+    }
+    bool now=(bits&0x10000)!=0;
+    if(now&&!select)nativeBottomMenuToggle();
+    select=now;
+    static const unsigned from[]={0x0800,0x0400,0x0200,0x0100,0x8000,0x4000,0x20000,0x40000,0x0008};
+    for(unsigned i=0;i<9;i++)if(bits&from[i])keys|=1u<<i;
+    nativeBottomMenuInput(keys);
+}
+#endif
+static u32 swallowKeys;
 static void scanInput(void) {
+    static bool touching;static touchPosition lastTouch;
     hidScanInput();uint32_t held=hidKeysHeld();circlePosition pos;hidCircleRead(&pos);
     circlePosition cstick={0};hidCstickRead(&cstick);
-    if(native_test_cstick_active){cstick.dx=native_test_cstick_x;cstick.dy=native_test_cstick_y;}
-    nativeControlsScan(cstick.dx,cstick.dy);
-    if((hidKeysDown()&KEY_TOUCH)||native_test_touch){
-        touchPosition touch;hidTouchRead(&touch);
-        if(native_test_touch){touch.px=native_test_touch&65535;touch.py=native_test_touch>>16;native_test_touch=0;}
-        nativeBottomTouch(touch.px,touch.py);
+    if(native_test_cstick_active){
+        /* Hysteresis arms at center. Hold 0 through READY/GO, then apply the
+         * env C-stick so a constant SSB64_CSTICK can still fire a smash. */
+        if(ssb_frame_count<560){cstick.dx=0;cstick.dy=0;}
+        else {cstick.dx=native_test_cstick_x;cstick.dy=native_test_cstick_y;}
     }
+#ifdef SSB_BENCH
+    if(testInputCount){testMenuInput();buttons=0;stickX=stickY=0;nativeControlsScan(cstick.dx,cstick.dy);return;}
+#endif
+    if(hidKeysDown()&KEY_SELECT)nativeBottomMenuToggle();
+    if(native_test_touch){
+        touchPosition t={native_test_touch&65535,native_test_touch>>16};native_test_touch=0;
+        nativeBottomTouch(t.px,t.py);nativeBottomTouchRelease(t.px,t.py);
+    }else if(hidKeysDown()&KEY_TOUCH){
+        hidTouchRead(&lastTouch);touching=true;nativeBottomTouch(lastTouch.px,lastTouch.py);
+    }else if(touching&&(held&KEY_TOUCH)){
+        hidTouchRead(&lastTouch);nativeBottomTouchMove(lastTouch.px,lastTouch.py);
+    }else if(touching){touching=false;nativeBottomTouchRelease(lastTouch.px,lastTouch.py);}
+    if(native_bottom_menu_open){
+        unsigned k=0;
+        if((held&KEY_DUP)||pos.dy>60)k|=BOTTOM_MENU_UP;
+        if((held&KEY_DDOWN)||pos.dy<-60)k|=BOTTOM_MENU_DOWN;
+        if((held&KEY_DLEFT)||pos.dx<-60)k|=BOTTOM_MENU_LEFT;
+        if((held&KEY_DRIGHT)||pos.dx>60)k|=BOTTOM_MENU_RIGHT;
+        if(held&KEY_A)k|=BOTTOM_MENU_ACTIVATE;
+        if(held&KEY_B)k|=BOTTOM_MENU_BACK;
+        if(held&KEY_L)k|=BOTTOM_MENU_PREV;
+        if(held&KEY_R)k|=BOTTOM_MENU_NEXT;
+        if(held&KEY_X)k|=BOTTOM_MENU_FINE;
+        nativeBottomMenuInput(k);
+        swallowKeys=held&~KEY_TOUCH;buttons=0;stickX=stickY=0;nativeControlsScan(0,0);return;
+    }
+    /* The button that closed the options menu must not also reach the game. */
+    if(swallowKeys){swallowKeys&=held;if(swallowKeys){held=0;pos.dx=pos.dy=0;cstick.dx=cstick.dy=0;}}
+    nativeControlsScan(cstick.dx,cstick.dy);
     buttons=0;
     if(held&KEY_A)buttons|=0x8000;
     if(held&KEY_B)buttons|=0x4000;
@@ -165,7 +238,7 @@ static void scanInput(void) {
     if(held&KEY_DLEFT)buttons|=0x0200;
     if(held&KEY_DRIGHT)buttons|=0x0100;
     if(held&(KEY_L|KEY_R))buttons|=0x2000;
-    if(held&(KEY_X|KEY_Y))buttons|=0x0008;
+    if((held&(KEY_X|KEY_Y))||native_cstick_jump)buttons|=0x0008;
     nativeStickFromCirclePad(pos.dx,pos.dy,&stickX,&stickY);
 }
 /* Samples handed to the DSP that it has not played yet. */
@@ -188,7 +261,13 @@ int32_t portAudioPaceSamples(int32_t high,int32_t low,int32_t rate) {
 }
 void portAudioSubmitFrame(const void* samples,int count) {
     if(count<=0 || count>AUDIO_BUFFER_SAMPLES)abort();
-    if(ssb_test_capture_audio && audioCaptureBytes<32000*4*30) {
+    {
+        extern void robertTauntMix(int16_t*, int);
+        extern void extraFgmMix(int16_t*, int);
+        robertTauntMix((int16_t*)samples, count);
+        extraFgmMix((int16_t*)samples, count);
+    }
+    if(ssb_test_capture_audio && audioCaptureBytes<32000*4*75) {
         if(!audioCapture){
             audioCapture=fopen(SSB_DATA_DIR "/audio-test.wav","wb+");
             if(audioCapture){setvbuf(audioCapture,NULL,_IOFBF,65536);uint8_t header[44]={0};fwrite(header,1,44,audioCapture);}
@@ -213,12 +292,76 @@ void portAudioSubmitFrame(const void* samples,int count) {
     w->nsamples=count;ndspChnWaveBufAdd(0,w);
     waveNext=(waveNext+1)%6;
 }
+static Thread ndspOwner;
+Thread __real_threadCreate(ThreadFunc entrypoint,void* arg,size_t stack_size,int prio,int core_id,bool detached);
+Thread __wrap_threadCreate(ThreadFunc entrypoint,void* arg,size_t stack_size,int prio,int core_id,bool detached) {
+    Thread thread=__real_threadCreate(entrypoint,arg,stack_size,prio,core_id,detached);
+    /* libctru starts the NDSP thread with a 4 KiB stack at priority 0x18. */
+    if(thread&&stack_size==4096&&prio==0x18)ndspOwner=thread;
+    return thread;
+}
+static int ndspStarted;
+static double oldSoundMs,oldTickMs;
+/* One line per ten seconds for whoever tests on a real old 3DS. */
+static void reportOld3DS(void) {
+    extern uint64_t native_draw_ticks;extern unsigned native_second_core_time;
+    static uint64_t drawn;
+    static uint64_t since;static uint32_t frames,lists;static unsigned skipped;
+    uint64_t now=svcGetSystemTick();
+    if(!since){since=now;frames=ssb_frame_count;lists=ssb_display_lists;skipped=oldSkippedTotal;drawn=native_draw_ticks;oldSoundMs=oldTickMs=0;return;}
+    double seconds=(double)(now-since)/SYSCLOCK_ARM11;
+    if(seconds<10)return;
+    static bool begun;
+    FILE* f=fopen(SSB_DATA_DIR "/old3ds-speed.txt",begun?"a":"w");
+    if(f){
+        struct mallinfo m=mallinfo();
+        extern u32 __ctru_heap_size;
+        if(!begun)fprintf(f,"build 2, memory %u KB heap, drawing on second core: %s (it takes %u%% of the main one's time)\n",(unsigned)(__ctru_heap_size/1024),native_render_async?"yes":"no",native_second_core_time);
+        fprintf(f,"scene %u stage %u: game %.1f fps, drawn %.1f fps, heap used %u KB, graphics free %u KB, sound gaps %lu, ms per picture %.1f, per game frame %.1f of which sound %.1f\n",
+            native_perf_game.scene,native_perf_game.stage,(ssb_frame_count-frames)/seconds,
+            ((ssb_display_lists-lists)-(oldSkippedTotal-skipped))/seconds,(unsigned)(m.uordblks/1024),(unsigned)(linearSpaceFree()/1024),(unsigned long)audioUnderruns,
+            (native_draw_ticks-drawn)*1000.0/SYSCLOCK_ARM11/(((ssb_display_lists-lists)-(oldSkippedTotal-skipped))?((ssb_display_lists-lists)-(oldSkippedTotal-skipped)):1),
+            oldTickMs/((ssb_frame_count-frames)?(ssb_frame_count-frames):1),oldSoundMs/((ssb_frame_count-frames)?(ssb_frame_count-frames):1));
+        fclose(f);begun=true;
+    }
+    since=svcGetSystemTick();frames=ssb_frame_count;lists=ssb_display_lists;skipped=oldSkippedTotal;drawn=native_draw_ticks;oldSoundMs=oldTickMs=0;
+}
+/* Old 3DS: when a match falls behind the clock, run up to three game frames
+ * without drawing them, so it loses smoothness before it loses speed. */
+int native_skip_draw;
+extern int native_loop_paced;
+static int oldLate;
+static unsigned oldSkipped;
+static void paceOld3DS(void) {
+    static uint64_t due;static unsigned run;
+    native_skip_draw=oldLate=0;
+    if(!native_low_memory)return;
+    const uint64_t period=(uint64_t)(SYSCLOCK_ARM11/59.83);
+    uint64_t now=svcGetSystemTick();
+    due+=period;
+    /* Menus skip less: their cursors need more pictures than their clock needs help. */
+    const unsigned most=native_perf_game.in_match?3:2;
+    if(now>due+30*period||due>now+4*period){due=now;run=0;return;}
+    if(now<=due+period/2){run=0;return;}
+    oldLate=1;
+    if(run<most){run++;oldSkipped++;oldSkippedTotal++;native_skip_draw=1;}
+    else {run=0;if(now>due+4*period)due=now-4*period;}
+}
+static void stopAudio(void) {
+    if(!ndspStarted)return;
+    ndspSetCapture(NULL);ndspSetCallback(NULL,NULL);
+    ndspChnWaveBufClear(0);
+    /* Joining the NDSP thread from itself would hang. */
+    if(!(ndspOwner&&threadGetCurrent()==ndspOwner))ndspExit();
+    ndspStarted=0;audioReady=0;
+}
 static void initAudio(void) {
     Result rc=ndspInit();
     port_log("ndspInit=%08lx\n",(unsigned long)rc);
     if(R_FAILED(rc))return;
+    ndspStarted=1;
     pcm=linearAlloc(6*AUDIO_BUFFER_SAMPLES*4);
-    if(!pcm){ndspExit();return;}
+    if(!pcm){stopAudio();return;}
     ndspSetOutputMode(NDSP_OUTPUT_STEREO);
     ndspChnSetInterp(0,NDSP_INTERP_POLYPHASE);
     ndspChnSetRate(0,32000);
@@ -227,13 +370,45 @@ static void initAudio(void) {
     for(unsigned i=0;i<6;i++)wave[i].data_vaddr=pcm+i*AUDIO_BUFFER_SAMPLES*2;
     audioReady=true;
 }
-static uint8_t saveBytes[32768];
+/* abort() and exit() reach __libctru_exit without the main-loop shutdown.
+ * libctru then unmaps the heap while the NDSP, render and save threads are
+ * still running on stacks allocated from that heap. The next stack push
+ * faults, which is the classic-mode dump: NDSP thread, unreadable stack. */
+void __libctru_exit(int rc) {
+    u32 addr=0;
+    int live=0;
+    extern u32 __ctru_heap,__ctru_linear_heap,__ctru_heap_size,__ctru_linear_heap_size;
+    extern void (*__system_retAddr)(void);
+    extern void __sync_fini(void);
+    extern void envDestroyHandles(void);
+    (void)rc;
+#ifdef SSB_GRAPHICS
+    if(nativeRenderIsCurrent())live=1;
+    else nativeRenderStop();
+#endif
+    if(nativeIoExit()!=0)live=1;
+    if(ndspStarted){
+        int ndspSelf=ndspOwner&&threadGetCurrent()==ndspOwner;
+        stopAudio();
+        if(ndspSelf)live=1;
+    }
+    if(!live){
+        if(__ctru_linear_heap_size)svcControlMemory(&addr,__ctru_linear_heap,0,__ctru_linear_heap_size,MEMOP_FREE,0);
+        if(__ctru_heap_size)svcControlMemory(&addr,__ctru_heap,0,__ctru_heap_size,MEMOP_FREE,0);
+    }
+    envDestroyHandles();
+    __sync_fini();
+    if(__system_retAddr)__system_retAddr();
+    svcExitProcess();
+}
+#define SAVE_BUFFER_BYTES 262144
+static uint8_t saveBytes[SAVE_BUFFER_BYTES];
 static bool saveLoaded;
 static void loadSave(void) {
     if(saveLoaded)return;
-    const char* paths[]={SSB_DATA_DIR "/save.bin",SSB_DATA_DIR "/save.bak","romfs:/initial-save.bin"};
+    const char* paths[]={SSB_DATA_DIR "/save.bin",SSB_DATA_DIR "/save.bak",SSB_DATA_DIR "/initial-save.bin","romfs:/initial-save.bin",SSB_DATA_DIR "/data/initial-save.bin"};
     bool loaded=false;
-    for(unsigned i=0;i<3&&!loaded;i++){
+    for(unsigned i=0;i<sizeof(paths)/sizeof(*paths)&&!loaded;i++){
         FILE* f=fopen(paths[i],"rb");if(!f)continue;
         loaded=fread(saveBytes,1,sizeof(saveBytes),f)==sizeof(saveBytes)&&fgetc(f)==EOF;
         fclose(f);
@@ -279,19 +454,25 @@ int main(void) {
     /* Diagnostic binaries wait for the harness to finish setting startup
      * options. The installable build starts immediately without a debugger. */
     while(!ssb_test_boot_gate)svcSleepThread(1000000);
-    gfxInitDefault();consoleInit(GFX_BOTTOM,NULL);
+    gfxInitDefault();
     Result rc=romfsInit();
     mkdir("sdmc:/3ds",0777);mkdir(SSB_DATA_DIR,0777);
+    osSetSpeedupEnable(true);
+    if(romSetupRun(SSB_DATA_DIR "/data")){romfsExit();gfxExit();return 0;}
     nativeDisplayLoad();
     nativeControlsLoad();
     if(nativeIoInit())native_perf_error++;
     logFile=fopen(SSB_DATA_DIR "/game.log","w");
+#ifdef SSB_BENCH
+    if(logFile)setvbuf(logFile,NULL,_IONBF,0); /* Keep the log complete if a test run hangs. */
+#else
     if(logFile)setvbuf(logFile,NULL,_IOFBF,65536);
+#endif
     nativeBottomInit();
     port_log("Native ARM11 startup, romfs=%08lx\n",(unsigned long)rc);
     extern u32 __ctru_heap_size,__ctru_linear_heap_size;
     port_log("MEMORY heap=%u linear=%u linear_free=%u\n",__ctru_heap_size,__ctru_linear_heap_size,linearSpaceFree());
-    if(R_FAILED(rc))return 2;
+    if(R_FAILED(rc)&&!nativeDataAvailable())return 2;
     osSetSpeedupEnable(true);initAudio();loadTestInputs();
 #ifdef SSB_BENCH
     {
@@ -299,6 +480,31 @@ int main(void) {
         long scene=-1,stage=-1,fkind=-1,frames=0,fixedAudio=0,syncRender=0,capture=0;float slider=-1;
         FILE* f=fopen(SSB_DATA_DIR "/bench.txt","r");
         if(f){fscanf(f,"%ld %ld %ld %ld %f %ld %ld %ld",&scene,&stage,&fkind,&frames,&slider,&fixedAudio,&syncRender,&capture);fclose(f);}
+        /* bench-env.txt: NAME=VALUE lines forwarded to the port's SSB64_* debug switches. */
+        FILE* e=fopen(SSB_DATA_DIR "/bench-env.txt","r");
+        if(e){
+            char line[256];
+            while(fgets(line,sizeof(line),e)){
+                line[strcspn(line,"\r\n")]=0;
+                char* eq=strchr(line,'=');
+                if(!eq)continue;
+                *eq=0;setenv(line,eq+1,1);
+                port_log("BENCH env %s=%s\n",line,eq+1);
+                if(!strcmp(line,"SSB64_CAPTURE_AUDIO"))ssb_test_capture_audio=1;
+            }
+            fclose(e);
+        }
+        {
+            const char *cs = getenv("SSB64_CSTICK");
+            if (cs && *cs) {
+                int x = 0, y = 0;
+                sscanf(cs, "%d,%d", &x, &y);
+                native_test_cstick_active = 1;
+                native_test_cstick_x = x;
+                native_test_cstick_y = y;
+                if(getenv("SSB64_CSTICK_MODE"))native_cstick_mode=(unsigned)atoi(getenv("SSB64_CSTICK_MODE"))%CSTICK_MODE_COUNT;
+            }
+        }
         native_test_fixed_audio_pace=fixedAudio;
         extern volatile uint32_t native_test_sync_render;native_test_sync_render=syncRender;
         extern volatile uint32_t native_test_no_capture;native_test_no_capture=!capture;
@@ -323,11 +529,17 @@ int main(void) {
         char scene[12];snprintf(scene,sizeof(scene),"%ld",(long)ssb_test_start_scene);
         setenv("SSB64_START_SCENE",scene,1);
     }
+    portMenuLoadOptions(SSB_DATA_DIR);
+    {
+        extern void port_classic_coop_latch(void);
+        port_classic_coop_latch();
+    }
     nativePerfInit();aptHook(&performanceAptHook,performanceAptEvent,NULL);
     ssb_game_init();
     uint64_t frameWindow=svcGetSystemTick(),frameWork=0;
     fpsWindow=frameWindow;fpsDisplayLists=ssb_display_lists;
     while(aptMainLoop()) {
+        paceOld3DS();
         scanInput();
         unsigned previousLists=ssb_display_lists;
         native_perf_render.audio_ms=0;
@@ -336,6 +548,7 @@ int main(void) {
         uint64_t startTick=svcGetSystemTick();native_render_tick_start=startTick;ssb_game_tick();
         uint64_t endTick=svcGetSystemTick();
         updateFps(endTick);
+        if(native_low_memory){oldSoundMs+=native_perf_render.audio_ms;oldTickMs+=(endTick-startTick)*1000.0/SYSCLOCK_ARM11;reportOld3DS();}
         nativeBottomFrame(native_fps_tenths,audioReady);
         endTick=svcGetSystemTick();frameWork+=endTick-startTick;
         nativePerfTick(endTick,endTick-startTick,ssb_display_lists,audioDrops);
@@ -360,6 +573,9 @@ int main(void) {
              port_stats("ANIMFIX frame=%u stream_unhalfswap=%.3f interp_visit=%.3f\n",ssb_frame_count,native_anim_ticks[0]*e,native_anim_ticks[1]*e);
              memset(native_anim_ticks,0,sizeof(native_anim_ticks));}
 #endif
+            if(native_low_memory)port_stats("OLD3DS frame=%u skipped=%u sample_reads=%u sample_hits=%u sample_ms=%.3f\n",ssb_frame_count,
+                oldSkipped,native_sample_reads,native_sample_hits,native_sample_ticks*1000.0/SYSCLOCK_ARM11/60);
+            oldSkipped=native_sample_reads=native_sample_hits=0;native_sample_ticks=0;
             {extern uint64_t native_thread_ticks[10];double t=1000.0/46875000.0/60;
              port_stats("THREADS frame=%u game=%.3f scheduler=%.3f audio=%.3f controller=%.3f debug=%.3f\n",ssb_frame_count,
                 native_thread_ticks[5]*t,native_thread_ticks[3]*t,native_thread_ticks[4]*t,native_thread_ticks[6]*t,native_thread_ticks[8]*t);
@@ -389,37 +605,68 @@ int main(void) {
          * already passed during this tick, so a late tick costs that tick's
          * overrun rather than a whole extra frame. Otherwise frame submission
          * itself waited for vblank (C3D_FRAME_SYNCDRAW). */
-        if(native_render_async)gspWaitForEvent(GSPGPU_EVENT_VBlank0,false);
+        if(oldLate){}
+        else if(native_loop_paced)gspWaitForEvent(GSPGPU_EVENT_VBlank0,false);
         else if(ssb_display_lists==previousLists)gspWaitForVBlank();
 #else
         gspWaitForVBlank();
 #endif
     }
-    nativePerfFinish("app_exit");nativeIoExit();aptUnhook(&performanceAptHook);nativeBottomExit();
-    if(audioCapture){
+    if(aptShouldClose())markAppClosing();
+    if(native_bottom_menu_open){
+        native_bottom_menu_open=0;
+        if(!sAppClosing)portMenuClose();
+    }
+    if(!sAppClosing){
+        portMenuSaveOptions();
+        nativePerfFinish("app_exit");
+    }
+    nativeIoExit();aptUnhook(&performanceAptHook);nativeBottomExit();
+    if(audioCapture && !sAppClosing){
         uint32_t header[]={0x46464952,audioCaptureBytes+36,0x45564157,0x20746d66,16,
             0x00020001,32000,128000,0x00100004,0x61746164,audioCaptureBytes};
         fseek(audioCapture,0,SEEK_SET);fwrite(header,1,sizeof(header),audioCapture);fclose(audioCapture);
     }
-    if(audioReady){
-        ndspSetCapture(NULL);ndspSetCallback(NULL,NULL);
-        port_stats("DSP frames=%u dropped_frames=%u captured_samples=%u\n",ndspGetFrameCount(),ndspGetDroppedFrames(),dspCaptureDone?dspCapture.nsamples:dspCapture.offset);
-        ndspChnWaveBufClear(0);ndspExit();linearFree(pcm);
+    if(ndspStarted){
+        if(!sAppClosing)
+            port_stats("DSP frames=%u dropped_frames=%u captured_samples=%u\n",ndspGetFrameCount(),ndspGetDroppedFrames(),dspCaptureDone?dspCapture.nsamples:dspCapture.offset);
+        stopAudio();linearFree(pcm);
     }
     if(dspCapture.data_vaddr){
-        uint32_t bytes=(dspCaptureDone?dspCapture.nsamples:dspCapture.offset)*4;
-        uint32_t rate=(uint32_t)NDSP_SAMPLE_RATE;
-        uint32_t header[]={0x46464952,bytes+36,0x45564157,0x20746d66,16,0x00020001,rate,rate*4,0x00100004,0x61746164,bytes};
-        FILE* f=fopen(SSB_DATA_DIR "/audio-dsp-test.wav","wb");
-        if(f){fwrite(header,1,sizeof(header),f);fwrite(dspCapture.data_vaddr,1,bytes,f);fclose(f);}
+        if(!sAppClosing){
+            uint32_t bytes=(dspCaptureDone?dspCapture.nsamples:dspCapture.offset)*4;
+            uint32_t rate=(uint32_t)NDSP_SAMPLE_RATE;
+            uint32_t header[]={0x46464952,bytes+36,0x45564157,0x20746d66,16,0x00020001,rate,rate*4,0x00100004,0x61746164,bytes};
+            FILE* f=fopen(SSB_DATA_DIR "/audio-dsp-test.wav","wb");
+            if(f){fwrite(header,1,sizeof(header),f);fwrite(dspCapture.data_vaddr,1,bytes,f);fclose(f);}
+        }
         linearFree((void*)dspCapture.data_vaddr);
     }
     #ifdef SSB_GRAPHICS
     extern void nativeRenderShutdown(void);
-    nativeRenderStop();nativeRenderShutdown();
+    nativeRenderStop();
+    nativeRenderShutdown();
     #endif
-    nativeAssetsShutdown();
-    port_stats("EXIT frames=%lu dl=%lu\n",ssb_frame_count,ssb_display_lists);
-    if(logFile){fclose(logFile);logFile=NULL;}
-    romfsExit();gfxExit();return 0;
+    /* Pack reads are finished; shutdown only frees CPU memory when the
+     * resident copy is in use. Skip the romfs fclose path on HOME close. */
+    if(!sAppClosing)nativeAssetsShutdown();
+    if(!sAppClosing)port_stats("EXIT frames=%lu dl=%lu\n",ssb_frame_count,ssb_display_lists);
+    if(logFile){
+        if(!sAppClosing)fclose(logFile);
+        logFile=NULL;
+    }
+    if(!sAppClosing)romfsExit();
+    gfxExit();
+    return 0;
+}
+
+/* Saves the first bad fighter of a session next to the save data: fighter-report.txt and the raw structure. */
+void port_fighter_report(const char* text,const void* data,unsigned size) {
+    static int done;
+    if(done) return;
+    done=1;
+    FILE* file=fopen(SSB_DATA_DIR "/fighter-report.txt","w");
+    if(file) {fputs(text,file);fclose(file);}
+    file=fopen(SSB_DATA_DIR "/fighter-report.bin","wb");
+    if(file) {fwrite(data,1,size,file);fclose(file);}
 }

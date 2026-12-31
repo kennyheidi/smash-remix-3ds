@@ -11,7 +11,7 @@ sb32 __wrap_ftCommonAttackLw4CheckInterruptSquat(GObj* fighter){
      * after the Circle Pad has held crouch past that animation window. Keep
      * the ordinary eligibility/item checks and never alter crouch's union. */
     FTStruct* fp=ftGetStruct(fighter);
-    if(native_cstick_enabled&&localHuman(fp)&&fp==cstickFighter&&cstickAttack==CSTICK_DOWN)
+    if(native_cstick_mode==CSTICK_MODE_SMASH&&localHuman(fp)&&fp==cstickFighter&&cstickAttack==CSTICK_DOWN)
         return ftCommonAttackLw4CheckInterruptCommon(fighter);
     return __real_ftCommonAttackLw4CheckInterruptSquat(fighter);
 }
@@ -27,16 +27,21 @@ void nativeControlsApplyFighter(void* fighter){
     if(!localHuman(fp))return;
     cstickFighter=NULL;cstickAttack=0;
     if(scene!=current){pending=0;scene=current;}
-    if(!native_cstick_enabled||fp->is_control_disable||gSCManagerBattleState->game_status!=1){pending=0;return;}
+    if(fp->is_control_disable||gSCManagerBattleState->game_status!=1){pending=0;return;}
+    native_cstick_jump_ready=8;
+    if(native_cstick_mode==CSTICK_MODE_JUMP){pending=0;return;}
     if(native_cstick_direction)pending=native_cstick_direction;
     if(!pending)return;
     cstickFighter=fp;cstickAttack=pending;
-    /* Apply after the engine samples normal inputs, so holding A or the
-     * Circle Pad cannot turn this into a tilt. All attack eligibility and
-     * move selection still run through the original fighter interrupts. */
-    fp->input.pl.stick_range.x=pending==CSTICK_RIGHT?80:pending==CSTICK_LEFT?-80:0;
-    fp->input.pl.stick_range.y=pending==CSTICK_UP?80:pending==CSTICK_DOWN?-80:0;
-    fp->tap_stick_x=fp->tap_stick_y=1;
+    /* Apply after the engine samples normal inputs. SMASH is a full flick
+     * (stick 80, fresh tap). TILT is a light one (stick 40, stale tap so
+     * smash interrupts miss). Circle Pad / held A cannot override this. */
+    {
+        int smash=native_cstick_mode==CSTICK_MODE_SMASH,mag=smash?80:40;
+        fp->input.pl.stick_range.x=pending==CSTICK_RIGHT?mag:pending==CSTICK_LEFT?-mag:0;
+        fp->input.pl.stick_range.y=pending==CSTICK_UP?mag:pending==CSTICK_DOWN?-mag:0;
+        fp->tap_stick_x=fp->tap_stick_y=smash?1:FTINPUT_STICKBUFFER_TICS_MAX;
+    }
     fp->input.pl.button_hold|=fp->input.button_mask_a;
     fp->input.pl.button_tap|=fp->input.button_mask_a;
     native_cstick_jump_guard=pending==CSTICK_UP;

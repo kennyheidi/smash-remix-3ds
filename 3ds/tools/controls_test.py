@@ -11,20 +11,30 @@ uint32_t native_perf_error;
 int nativeIoSubmit(NativeIoWrite fn,const void* data,size_t n,unsigned key){assert(key==4);fn(data);return 0;}
 static void config(const char* s){FILE* f=fopen(CONTROLS_PATH,"wb");assert(f);fputs(s,f);fclose(f);nativeControlsLoad();}
 int main(void){
-    remove(CONTROLS_PATH);nativeControlsLoad();assert(!native_tap_jump_disabled&&!native_cstick_enabled);
-    assert(!nativeControlsToggle(0)&&!nativeControlsToggle(1));nativeControlsLoad();assert(native_tap_jump_disabled&&native_cstick_enabled);
-    config("tap_jump=2\\nc_stick=1\\n");assert(!native_tap_jump_disabled&&!native_cstick_enabled);
-    config("tap_jump=0\\nc_stick=1\\nextra");assert(!native_cstick_enabled);
-    config("tap_jump=0\\r\\nc_stick=1\\r\\n");assert(native_tap_jump_disabled&&native_cstick_enabled);
+    remove(CONTROLS_PATH);nativeControlsLoad();assert(!native_tap_jump_disabled&&native_cstick_mode==CSTICK_MODE_SMASH);
+    assert(!nativeControlsToggle(0));
+    for(unsigned m=1;m<=3;m++){assert(!nativeControlsToggle(CONTROLS_CSTICK_NEXT));nativeControlsLoad();assert(native_tap_jump_disabled&&native_cstick_mode==m%3);}
+    nativeControlsToggle(CONTROLS_CSTICK_PREV);nativeControlsLoad();assert(native_cstick_mode==CSTICK_MODE_JUMP);
+    config("tap_jump=0\\nc_stick=1\\n");assert(native_tap_jump_disabled&&native_cstick_mode==CSTICK_MODE_SMASH); // older file, on
+    config("tap_jump=0\\nc_stick=0\\n");assert(native_tap_jump_disabled&&native_cstick_mode==CSTICK_MODE_SMASH); // older file, off
+    config("tap_jump=2\\nc_stick=tilt\\n");assert(!native_tap_jump_disabled&&native_cstick_mode==CSTICK_MODE_SMASH);
+    config("tap_jump=0\\nc_stick=tilt\\nextra");assert(!native_tap_jump_disabled&&native_cstick_mode==CSTICK_MODE_SMASH);
+    config("tap_jump=0\\nc_stick=wavedash\\n");assert(!native_tap_jump_disabled&&native_cstick_mode==CSTICK_MODE_SMASH);
+    config("tap_jump=0\\r\\nc_stick=tilt\\r\\n");assert(native_tap_jump_disabled&&native_cstick_mode==CSTICK_MODE_TILT);
     nativeControlsScan(100,0);assert(!native_cstick_direction); // enable while held
     nativeControlsScan(0,0);nativeControlsScan(39,0);assert(!native_cstick_direction);
     nativeControlsScan(40,0);assert(native_cstick_direction==CSTICK_RIGHT);
+    nativeControlsScan(0,0);nativeControlsScan(80,0);assert(native_cstick_direction==CSTICK_RIGHT);
     for(int i=0;i<500;i++){nativeControlsScan(100,0);assert(!native_cstick_direction);}
     nativeControlsScan(0,100);assert(!native_cstick_direction); // must center first
     nativeControlsScan(23,23);nativeControlsScan(60,100);assert(native_cstick_direction==CSTICK_UP);
     nativeControlsScan(0,0);nativeControlsScan(-100,60);assert(native_cstick_direction==CSTICK_LEFT);
     nativeControlsScan(0,0);nativeControlsScan(0,-100);assert(native_cstick_direction==CSTICK_DOWN);
-    nativeControlsToggle(1);nativeControlsScan(0,0);nativeControlsScan(100,0);assert(!native_cstick_direction);
+    native_cstick_mode=CSTICK_MODE_JUMP;nativeControlsScan(100,0);assert(!native_cstick_jump); // changed while held
+    native_cstick_jump_ready=8;nativeControlsScan(0,0);nativeControlsScan(0,100);assert(native_cstick_jump&&!native_cstick_direction);
+    native_cstick_jump_ready=8;nativeControlsScan(0,100);assert(native_cstick_jump); // held
+    nativeControlsScan(0,0);assert(!native_cstick_jump);
+    native_cstick_jump_ready=0;nativeControlsScan(0,100);assert(!native_cstick_jump); // menus
     int8_t sx,sy;
     for(int dx=-14;dx<=14;dx++)for(int dy=-14;dy<=14;dy++)if(dx*dx+dy*dy<=196){nativeStickFromCirclePad(dx,dy,&sx,&sy);assert(!sx&&!sy);}
     nativeStickFromCirclePad(-6,2,&sx,&sy);assert(!sx&&!sy); // typical resting offset
@@ -37,7 +47,7 @@ int main(void){
 }
 '''
     (d/'test.c').write_text(code);exe=d/'test.exe'
-    p=subprocess.run([str(BIN/'clang.exe'),'-O2','-I'+str(ROOT/'include'),str(d/'test.c'),'-o',str(exe)],capture_output=True,text=True)
+    p=subprocess.run([str(BIN/'clang.exe'),'-O2','-I'+str(ROOT/'include'),str(d/'test.c'),'-o',str(exe),'-lm'],capture_output=True,text=True)
     if p.returncode:raise RuntimeError(p.stderr)
     p=subprocess.run([str(exe)],check=True,capture_output=True,text=True)
     r=dict(passed=True,detail=p.stdout.strip());(d/'verified.json').write_text(json.dumps(r,indent=2));print(r)

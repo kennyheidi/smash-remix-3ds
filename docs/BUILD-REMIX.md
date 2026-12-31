@@ -1,0 +1,56 @@
+# Building Smash Remix for 3DS
+
+Built on 64-bit Linux. You need Python 3.10+ with `3ds/requirements.txt`, a C compiler, Git, the tools listed in [BUILD-3DS.md](BUILD-3DS.md) (devkitARM with libctru and citro3d, LLVM, picasso, 3dsxtool, bannertool, makerom) and your own Smash Remix 2.0.1 ROM.
+
+The scripts call the LLVM programs by their Windows names (`clang.exe`, `clang++.exe`, `ld.lld.exe`, `llvm-ar.exe`, `llvm-nm.exe`, `llvm-objcopy.exe`, `llvm-ranlib.exe`). On Linux, put small shell scripts with those names in one folder that start the real programs, and set `llvm_bin` to it.
+
+## 1. Sources
+
+```bash
+git clone YOUR_COPY_OF_THIS_REPOSITORY smash-remix-3ds
+cd smash-remix-3ds
+scripts/setup-sources.sh
+```
+
+This puts BattleShip Remix, its decompilation and libultraship next to the repository, at fixed commits, and applies `patches/`. The game code of the added fighters and the stage is in those patches.
+
+## 2. Configuration
+
+Copy `3ds/build-config.example.json` to `3ds/build-config.json`, set the tool paths, and add:
+
+```json
+"battleship": "../../BattleShip-remix",
+"decomp": "../../BattleShip-remix/decomp",
+"rom": "/path/to/smashremix-2.0.1.z64"
+```
+
+Relative paths count from `3ds/`, where the commands below are run.
+
+## 3. Data
+
+The quickest way is `rom.patch` from a release of this port. It holds only what is not in the ROM:
+
+```bash
+cd 3ds
+python3 tools/unpack_rom_patch.py /path/to/rom.patch /path/to/smashremix-2.0.1.z64
+```
+
+The other way starts from the original material: Torch's `.o2r` of the ROM (`remix_o2r`, made by BattleShip Remix's own build), then `tools/assets_remix.py`, and each fighter's own files in the workspace folder. `tools/install_*.py` say what they read. Those files are not provided.
+
+## 4. Build
+
+```bash
+python3 tools/build.py --prepare     # --prepare only the first time
+python3 tools/build_support.py
+python3 tools/build_runtime.py --release
+python3 tools/package.py --variant release --ask-rom                   # New 3DS
+python3 tools/package.py --variant release --ask-rom --profile old3ds  # Old 3DS
+```
+
+The CIAs are in `build/package/fresh-ask/` and `build/package/old3ds-ask/`. Without `--ask-rom` the CIA contains the finished data, ROM data included: for yourself only, never share it.
+
+`tools/verify_package.py` takes the same `--ask-rom` and `--profile` and checks the result.
+
+## How the first start works
+
+`tools/make_rom_patch.py` compares the finished data with the ROM. Whatever is in the ROM, as stored, unpacked, or with its words turned round, becomes a "copy from here" command; the rest is stored. `src/rom_setup.c` looks for the ROM on the SD card and `src/rom_patch.c` follows the commands, so the console ends up with byte-identical files. Every file is checked at the end.

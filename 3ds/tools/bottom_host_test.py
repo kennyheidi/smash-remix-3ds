@@ -7,13 +7,14 @@ def main():
     dst=OUT/'bottom-host-test';dst.mkdir(exist_ok=True)
     code='''
 #include "native_bottom.h"
+#include "native_prompts.h"
 #include "native_perf.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
 NativePerfRender native_perf_render={.submit_ms=5.1f,.gpu_previous_ms=3.4f,.draw_calls=310};
 float native_bottom_last_ms=0.65f;
-unsigned native_tap_jump_disabled,native_cstick_enabled;
+unsigned native_tap_jump_disabled,native_cstick_mode;const char* nativeCstickModeName(void){return native_cstick_mode?"JUMP":"SMASH";}
 static struct {unsigned before[8];uint16_t pixels[320*240];unsigned after[8];} guarded;
 static NativeBottomState s;
 static void draw(const char* name,unsigned page){
@@ -25,6 +26,7 @@ static void draw(const char* name,unsigned page){
 }
 int main(void){
     assert(nativeBottomArtInit("assets/bottom-ui.bin"));
+    nativePromptInit("assets/new3ds-prompt.bin");
     assert(nativeBottomHit(57,225)==BOTTOM_PERFORMANCE&&nativeBottomHit(160,225)==BOTTOM_DISPLAY&&nativeBottomHit(265,225)==BOTTOM_CONTROLS);
     assert(!nativeBottomHit(160,211)&&!nativeBottomHit(320,225)&&!nativeBottomHit(10,240));
     s=(NativeBottomState){.scene=22,.page=BOTTOM_BATTLE,.stage=6,.status=1,.stock_mode=1,.rule_stocks=4};
@@ -45,7 +47,7 @@ int main(void){
     s.page=BOTTOM_STAGE;draw("stage",0);
     s.page=BOTTOM_MENU;s.scene=7;draw("menu",0);
     draw("controls",BOTTOM_CONTROLS);
-    native_tap_jump_disabled=native_cstick_enabled=1;draw("controls-enabled",BOTTOM_CONTROLS);
+    native_tap_jump_disabled=1;native_cstick_mode=2;draw("controls-enabled",BOTTOM_CONTROLS);
     draw("guide",BOTTOM_GUIDE);draw("performance",BOTTOM_PERFORMANCE);
     assert(nativeBottomControlsHit(100,55)==BOTTOM_TAP_JUMP);
     assert(nativeBottomControlsHit(100,115)==BOTTOM_CSTICK);
@@ -56,7 +58,7 @@ int main(void){
 '''
     c=dst/'bottom-host.c';c.write_text(code)
     exe=dst/'bottom-host.exe'
-    subprocess.run([str(BIN/'clang.exe'),'-std=c11','-O2','-I'+str(ROOT/'include'),str(c),str(ROOT/'src/bottom_draw.c'),'-o',str(exe)],check=True,capture_output=True,text=True)
+    subprocess.run([str(BIN/'clang.exe'),'-std=c11','-O2','-I'+str(ROOT/'include'),'-I'+str(ROOT.parents[1]/'BattleShip-remix/port'),str(c),str(ROOT/'src/bottom_draw.c'),str(ROOT/'src/prompt_3ds.c'),'-o',str(exe)],check=True,capture_output=True,text=True)
     run=subprocess.run([str(exe)],cwd=ROOT,check=True,capture_output=True,text=True)
     for path in dst.glob('*.rgb565'):
         raw=path.read_bytes();im=Image.new('RGB',(320,240));pix=im.load()

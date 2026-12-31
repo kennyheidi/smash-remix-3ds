@@ -31,7 +31,7 @@ static unsigned nextWideViewport;
 static int nativeMapViewport(NativeDraw* p){
     int key[5]={viewport_x,viewport_y,viewport_width,viewport_height,native_widescreen};
     unsigned i;
-    for(i=0;i<8;i++)if(!memcmp(key,wideViewports[i].key,sizeof(key)))break;
+    for(i=0;i<8;i++)if(nativeSame(key,wideViewports[i].key,sizeof(key)))break;
     if(i==8){
         i=nextWideViewport++%8;memcpy(wideViewports[i].key,key,sizeof(key));
         wideViewports[i].valid=nativeDisplayViewport(key[0],key[1],key[2],key[3],wideViewports[i].vp,wideViewports[i].adjust);
@@ -43,7 +43,7 @@ static int nativeMapViewport(NativeDraw* p){
 static void nativeMapScissor(NativeDraw* p){
     static int last[5],mapped[4];
     int key[5]={scissor_x,scissor_y,scissor_width,scissor_height,native_widescreen};
-    if(memcmp(last,key,sizeof(key))){
+    if(!nativeSame(last,key,sizeof(key))){
         memcpy(last,key,sizeof(key));
         mapped[0]=nativeDisplayClamp((int)lroundf(nativeDisplayY(scissor_y)),240);
         mapped[1]=400-nativeDisplayClamp((int)lroundf(nativeDisplayX(scissor_width)),400);
@@ -101,22 +101,24 @@ static void nativeQueueDraw(int first,int count) {
         C3D_TexEnvOpAlpha(e,GPU_TEVOP_A_SRC_R,GPU_TEVOP_A_SRC_ALPHA,GPU_TEVOP_A_SRC_ALPHA);
         p->fog=false;
     }
-    p->shift=s2DMode&&!native_stereo_backdrop?0.0f:gSliderLevel*NATIVE_STEREO_SHIFT_MAX*nativeDisplayClipScale();
+    p->shift=s2DMode&&!native_stereo_backdrop&&!native_stereo_hud?0.0f:gSliderLevel*NATIVE_STEREO_SHIFT_MAX*nativeDisplayClipScale();
     /* Zero focus puts the wallpaper at the far disparity limit. Every
      * perspective point with positive W and focus is strictly in front of
      * this plane, even when the match camera zooms or changes stages. */
     p->focus=native_stereo_backdrop?0.0f:native_stereo_focus_w;
+    /* Flat sprites have W 1, so a focus beyond that brings them towards the player. */
+    if(native_stereo_hud&&s2DMode)p->focus=1.0f+NATIVE_HUD_POP;
     if(nativeDrawCount>1&&!native_test_uncached_state){
         NativeDraw* a=p-1;
         /* Join contiguous triangles only when all visible state agrees.
          * Vertex colors and texture coordinates remain in the original VBO. */
         if(a->first+a->count==p->first&&a->textures==p->textures&&
-           !memcmp(a->env,p->env,sizeof(p->env))&&
-           (!(p->textures&1)||!memcmp(&a->tex[0],&p->tex[0],sizeof(C3D_Tex)))&&
-           (!(p->textures&2)||!memcmp(&a->tex[1],&p->tex[1],sizeof(C3D_Tex)))&&
-           !memcmp(a->viewport,p->viewport,sizeof(p->viewport))&&a->clipOn==p->clipOn&&
-           !memcmp(a->adjust,p->adjust,sizeof(p->adjust))&&
-           (!p->clipOn||!memcmp(a->clip,p->clip,sizeof(p->clip)))&&
+           nativeSame(a->env,p->env,sizeof(p->env))&&
+           (!(p->textures&1)||nativeSame(&a->tex[0],&p->tex[0],sizeof(C3D_Tex)))&&
+           (!(p->textures&2)||nativeSame(&a->tex[1],&p->tex[1],sizeof(C3D_Tex)))&&
+           nativeSame(a->viewport,p->viewport,sizeof(p->viewport))&&a->clipOn==p->clipOn&&
+           nativeSame(a->adjust,p->adjust,sizeof(p->adjust))&&
+           (!p->clipOn||nativeSame(a->clip,p->clip,sizeof(p->clip)))&&
            a->depth==p->depth&&a->depthWrite==p->depthWrite&&a->decal==p->decal&&a->blend==p->blend&&
            a->fog==p->fog&&(!p->fog||(a->fogColor==p->fogColor&&a->fogIndex==p->fogIndex))&&
            a->edge==p->edge&&a->alphaThreshold==p->alphaThreshold&&
@@ -153,10 +155,10 @@ static void nativeQueueRender(void) {
         for(unsigned j=0;j<nativeDrawCount;j++){
             NativeDraw* p=&nativeDraws[j];
             NativeDraw* previous=j&&!native_test_uncached_state?&nativeDraws[j-1]:NULL;
-            bool viewportChanged=!previous||memcmp(previous->viewport,p->viewport,sizeof(p->viewport));
+            bool viewportChanged=!previous||!nativeSame(previous->viewport,p->viewport,sizeof(p->viewport));
             if(viewportChanged)
                 C3D_SetViewport(p->viewport[0],p->viewport[1],p->viewport[2],p->viewport[3]);
-            if(!previous||memcmp(previous->adjust,p->adjust,sizeof(p->adjust))){
+            if(!previous||!nativeSame(previous->adjust,p->adjust,sizeof(p->adjust))){
                 /* The model matrix rotates (x,y) to (y,-x). Fold the viewport
                  * compensation into the existing projection: no new shader ops. */
                 C3D_Mtx m;Mtx_Identity(&m);
@@ -166,11 +168,11 @@ static void nativeQueueRender(void) {
             }
             /* SetViewport invalidates scissor even when the rectangle agrees. */
             if(viewportChanged||p->clipOn!=previous->clipOn||
-               (p->clipOn&&memcmp(previous->clip,p->clip,sizeof(p->clip))))
+               (p->clipOn&&!nativeSame(previous->clip,p->clip,sizeof(p->clip))))
                 C3D_SetScissor(p->clipOn?GPU_SCISSOR_NORMAL:GPU_SCISSOR_DISABLE,p->clip[0],p->clip[1],p->clip[2],p->clip[3]);
-            for(unsigned i=0;i<6;i++)if(!previous||memcmp(&previous->env[i],&p->env[i],sizeof(C3D_TexEnv)))C3D_SetTexEnv(i,&p->env[i]);
+            for(unsigned i=0;i<6;i++)if(!previous||!nativeSame(&previous->env[i],&p->env[i],sizeof(C3D_TexEnv)))C3D_SetTexEnv(i,&p->env[i]);
             for(unsigned i=0;i<2;i++)if(p->textures&(1<<i)){
-                if(native_test_uncached_state||!bound[i]||memcmp(bound[i],&p->tex[i],sizeof(C3D_Tex))){
+                if(native_test_uncached_state||!bound[i]||!nativeSame(bound[i],&p->tex[i],sizeof(C3D_Tex))){
                     C3D_TexBind(i,&p->tex[i]);bound[i]=&p->tex[i];native_perf_render.texture_binds++;
                 }
             }
