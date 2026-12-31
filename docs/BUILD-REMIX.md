@@ -1,6 +1,6 @@
 # Building Smash Remix for 3DS
 
-> **You need `rom.patch`**, the data of the added fighters and stages that is not in the ROM. It has not been published, so for now only people who already have it can finish a build.
+> **You need `rom.patch`**, the data of the added fighters and stages that is not in the ROM: [download it from the release](https://github.com/kennyheidi/smash-remix-3ds/releases/download/v1.0/rom.patch). SHA-256 `70a3535243d0a297b16e9a776255b25f9f1c79ae34a40d52fe06cee0746013ff`.
 
 ## The short way
 
@@ -40,7 +40,7 @@ Relative paths count from `3ds/`, where the commands below are run.
 
 ## 3. Data
 
-The quickest way is `rom.patch` (not published, see above). It holds only what is not in the ROM:
+The quickest way is `rom.patch` (see above). It holds only what is not in the ROM:
 
 ```bash
 cd 3ds
