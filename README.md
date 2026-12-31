@@ -39,6 +39,18 @@ Use the [build page](https://kennyheidi.github.io/smash-remix-3ds/) or see [docs
 
 
 IF YOU HAVE A MOD INVOLVED AND THIS AND DO NOT WANT TO HAVE IT INCLUDED EVEN THOUGH ITS PUBLIC PLEASE EMAIL ME AT HELENPARKER579@GMAIL.COM I WILL REMOVE WHAT EVER IS WANTED AS LONG AS THERE IS PROOF THAT YOU OWN IT OR ARE THE ORIGNAL CREATOR AND THE PROJECT DIDNT ORIGINATE FROM AI.
+## Credits
+
+| Who | What |
+| --- | --- |
+| izzitron | Main ideas person / Prompter |
+| Justinbug | Social media poster / Port helper |
+| Matheus | Old 3DS / Android tester |
+| LinkTheQuagMaster | Funder of the project |
+| Gilbert | His own fighter: idea, voice and skins |
+
+Built on the work of the [Smash Remix team](https://github.com/JSsixtyfour/smashremix), [joaorb64](https://github.com/joaorb64/smashremix-plus-extra) (Smash Remix +EXTRA), [2gifts](https://github.com/2gifts/smash64-3ds) (Smash 64 for New 3DS), [lucasliet](https://github.com/lucasliet/BattleShip-remix) (BattleShip Remix), [JRickey](https://github.com/JRickey/BattleShip) (BattleShip), [VetriTheRetri](https://github.com/VetriTheRetri/ssb-decomp-re) (decompilation), [adv1100](https://github.com/adv1100/Brian-Quest64-Smash-Remix) (Brian), the SM64 3DS port, Harbour Masters and devkitPro. *Super Smash Bros.* is by HAL Laboratory and Nintendo. Everybody, with every fighter and stage: [CREDITS.md](CREDITS.md).
+
 ## Licences
 
 This repository gives no blanket licence. Each part keeps its own: see [3ds/licenses](3ds/licenses) and [CREDITS.md](CREDITS.md). BattleShip's port code is MIT; the decompilation has no licence; the SM64 3DS graphics backend, which this port adapts, allows source redistribution but **not binary redistribution**. Characters, names, music and artwork belong to their owners.

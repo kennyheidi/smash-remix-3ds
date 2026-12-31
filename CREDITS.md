@@ -2,10 +2,24 @@
 
 This port stands on other people's work. Thank you to all of them. None of them made or approved this version.
 
+## The people behind this port
+
+| Who | What |
+| --- | --- |
+| izzitron | Main ideas person / Prompter |
+| Justinbug | Social media poster / Port helper |
+| Matheus | Old 3DS / Android tester |
+| LinkTheQuagMaster | Funder of the project |
+| Gilbert | His own fighter: idea, voice and skins |
+
+Code, moves, animations and model conversion were made with the help of AI (Claude by Anthropic).
+
+## What it is built on
+
 | Work | By |
 | --- | --- |
 | Super Smash Bros. (N64) | HAL Laboratory and Nintendo |
-| Smash Remix | [The Smash Remix team](https://github.com/JSsixtyfour/smashremix) and [contributors](https://github.com/JSsixtyfour/smashremix/graphs/contributors); the full list is in the game's credits |
+| Smash Remix | [The Smash Remix team](https://github.com/JSsixtyfour/smashremix): JSsixtyfour, FraySSB, jtl3d, jordanbarkley, pring-les, others and [contributors](https://github.com/JSsixtyfour/smashremix/graphs/contributors); the full list is in the game's credits |
 | Smash Remix +EXTRA (Cloud) | [joaorb64](https://github.com/joaorb64/smashremix-plus-extra) and contributors |
 | Decompilation | [VetriTheRetri/ssb-decomp-re](https://github.com/VetriTheRetri/ssb-decomp-re) and contributors |
 | BattleShip, the PC port | [JRickey](https://github.com/JRickey/BattleShip) and contributors |
@@ -29,11 +43,5 @@ This port stands on other people's work. Thank you to all of them. None of them 
 | Brian | [adv1100's Quest 64 Brian for Smash Remix](https://github.com/adv1100/Brian-Quest64-Smash-Remix) | Imagineer |
 | Shantae | a fan's Melee mod and a fan's N64-style model; the files name no author | WayForward |
 | Gilbert | voice and skins by Gilbert himself; blocky figure after Minecraft's | Mojang |
-
-## Direction and testing
-
-- Lead prompter/Ideas Person: Izzi/KennyHeidi
-- Tester/Redditor: Justinbug
-- Funder of project: LinkTheQuagMaster
 
 If your work is here without your name, or you want it removed, please open an issue.
