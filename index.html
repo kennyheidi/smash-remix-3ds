@@ -17,10 +17,10 @@ header{background:var(--red);color:#fff}header .in{display:grid;grid-template-co
 video{display:block;width:100%;aspect-ratio:16/9;background:#000;box-shadow:14px 14px 0 #7f0a1b}
 .go{display:inline-flex;align-items:center;min-height:48px;padding:0 22px;background:var(--gold);color:#1a1110;font-weight:750;text-decoration:none;margin:8px 16px 0 0}
 header .more{display:inline-flex;align-items:center;min-height:44px}
-.note{background:var(--gold);color:#1a1110}.note p{margin:0;max-width:none}
 .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,4vw,48px)}
 .drop{display:block;background:var(--soft);border:2px dashed var(--line);padding:22px;cursor:pointer}.drop.on{border-color:var(--red)}
 .drop b{display:block;font-size:18px}.drop input{margin-top:12px;font:inherit;max-width:100%;min-height:44px}
+.have{background:var(--soft);border-left:8px solid var(--ok);padding:22px}.have b{display:block;font-size:18px}.get{display:inline-flex;align-items:center;min-height:44px;margin-top:12px;padding:0 18px;background:var(--red);color:#fff;font-weight:700;text-decoration:none}.small{margin-top:10px}
 .say{min-height:52px;margin-top:10px;font-weight:600}.say.ok{color:var(--ok)}.say.bad{color:var(--bad)}
 fieldset{border:0;padding:0;margin:0 0 20px}legend{font-weight:750;padding:0;margin-bottom:6px}
 .pick{display:flex;flex-wrap:wrap;gap:8px}.pick label{display:flex;align-items:center;gap:8px;min-height:44px;padding:6px 14px;background:var(--soft);cursor:pointer}
@@ -42,15 +42,13 @@ code{overflow-wrap:anywhere}footer{background:#1a1110;color:#f7efec}
 <video controls playsinline preload="none" poster="poster.jpg" src="trailer.mp4" aria-label="Release trailer, 2 minutes 11 seconds"></video>
 </div></header>
 
-<section class="band note" id="status"><div class="in"><p><b>You need two files:</b> your own Smash Remix 2.0.1 ROM, and <a href="https://github.com/kennyheidi/smash-remix-3ds/releases/download/v1.0/rom.patch">rom.patch</a> (10 MB), the data of the added fighters and stages. Put both in one folder.</p></div></section>
-
 <main>
 <section class="band" id="build"><div class="in">
-<h2>Check your files</h2>
-<p>They are read on your own computer. This page uploads nothing.</p>
+<h2>Get your files</h2>
+<p>You only bring your own ROM. It is read on your computer; this page uploads nothing.</p>
 <div class="two">
 <div><label class="drop" id="romdrop"><b>Smash Remix 2.0.1 ROM</b>.z64, .n64 or .v64, 65,536,000 bytes. Drop it here or choose it.<br><input type="file" id="rom" accept=".z64,.n64,.v64"></label><div class="say" id="romsay" role="status">No ROM checked yet.</div></div>
-<div><label class="drop" id="patchdrop"><b>rom.patch</b>The added data, from the link above. Drop it here or choose it.<br><input type="file" id="patch" accept=".patch"></label><div class="say" id="patchsay" role="status">No rom.patch checked yet.</div></div>
+<div><div class="have"><b>rom.patch is taken care of</b>The data of the added fighters and stages, 10 MB. The build command downloads it for you, so there is nothing to do.<br><a class="get" href="https://github.com/kennyheidi/smash-remix-3ds/releases/download/v1.0/rom.patch">Download rom.patch</a></div><p class="small">You only need the button if you want the file itself, for example for the empty CIA.</p></div>
 </div></div></section>
 
 <section class="band soft"><div class="in two">
@@ -60,7 +58,7 @@ code{overflow-wrap:anywhere}footer{background:#1a1110;color:#f7efec}
 <p id="about"></p>
 <fieldset><legend>Your computer</legend><div class="pick" id="os">
 <label><input type="radio" name="os" value="linux" checked>Linux</label><label><input type="radio" name="os" value="windows">Windows</label></div></fieldset>
-<label for="folder"><b>Folder with both files</b></label><input type="text" id="folder" value="~/Downloads" spellcheck="false">
+<label for="folder"><b>Folder your ROM is in</b></label><input type="text" id="folder" value="~/Downloads" spellcheck="false">
 </div>
 <div><h2>Run this</h2><pre id="cmd" tabindex="0"></pre><button id="copy">Copy</button><button id="save">Save as a script</button>
 <p id="need" style="margin-top:14px"></p></div>
@@ -84,7 +82,7 @@ code{overflow-wrap:anywhere}footer{background:#1a1110;color:#f7efec}
 <script>
 {
 const $=id=>document.getElementById(id),SIZE=65536000,SHA='7efec9e0983656bb0219a23c511cd1505a5f84d524e50ad4284dc1c7eb4d1403';
-let romName='Smash Remix 2.0.1.z64',patchName='rom.patch';
+let romName='Smash Remix 2.0.1.z64';
 const say=(id,text,kind='')=>{$(id).textContent=text;$(id).className='say '+kind};
 // 80 37 12 40 is the right order; .v64 has its bytes swapped in pairs, .n64 in fours
 function order(b){const h=[b[0],b[1],b[2],b[3]].join();return h==='128,55,18,64'?1:h==='55,128,64,18'?2:h==='64,18,55,128'?4:0}
@@ -104,13 +102,7 @@ async function checkRom(f){
     draw();
   }catch(e){say('romsay','The file could not be read: '+e.message,'bad')}
 }
-async function checkPatch(f){
-  if(!f)return;
-  const head=new TextDecoder('latin1').decode(await f.slice(0,8).arrayBuffer());
-  if(head!=='SRXPATC2')return say('patchsay','This is not a rom.patch of this port, or it is of another version.','bad');
-  patchName=f.name;say('patchsay','This is a rom.patch for this port. The build checks it completely.','ok');draw();
-}
-for(const [id,go] of [['rom',checkRom],['patch',checkPatch]]){
+for(const [id,go] of [['rom',checkRom]]){
   const box=$(id+'drop');$(id).onchange=e=>go(e.target.files[0]);
   box.ondragover=e=>{e.preventDefault();box.classList.add('on')};box.ondragleave=()=>box.classList.remove('on');
   box.ondrop=e=>{e.preventDefault();box.classList.remove('on');go(e.dataTransfer.files[0])};
@@ -120,12 +112,12 @@ const quote=s=>"'"+s.replace(/'/g,"'\\''")+"'";
 function path(name){const d=($('folder').value.trim()||'.').replace(/\/+$/,'');return d==='~'?'~/'+quote(name):d.startsWith('~/')?'~/'+quote(d.slice(2)+'/'+name):quote(d+'/'+name)}
 const value=n=>document.querySelector(`input[name=${n}]:checked`).value;
 const ABOUT={new:'The main version. It asks for your ROM on its first start and builds its data from it.',old:'A separate, experimental version. It lags and is not fast.',both:'One CIA for each kind of console.',empty:'For testing: only the program is inside. It reads the ROM and rom.patch from the SD card.'};
-const command=()=>`git clone https://github.com/kennyheidi/smash-remix-3ds.git\ncd smash-remix-3ds\nscripts/build-in-container.sh \\\n  ${path(romName)} \\\n  ${path(patchName)} \\\n  ${value('what')}`;
+const command=()=>`git clone https://github.com/kennyheidi/smash-remix-3ds.git\ncd smash-remix-3ds\nscripts/build-in-container.sh \\\n  ${path(romName)} \\\n  download ${value('what')}`;
 function draw(){
   const what=value('what'),win=value('os')==='windows';
   $('about').textContent=ABOUT[what];$('cmd').textContent=command();
   $('need').textContent=(win?'Not tested on Windows. Install WSL first (wsl --install in PowerShell) and run this in its Ubuntu window. Your Downloads folder is /mnt/c/Users/YOUR-NAME/Downloads there. ':'')+'You need Git and Podman or Docker, an internet connection and about 10 GB of free space. The CIA ends up in the smash-remix-build folder next to the source code.';
-  const steps=['Copy the CIA to the SD card and install it with FBI.','Copy your ROM to /3ds/remix/ on the SD card.',...(what==='empty'?['Copy rom.patch to /3ds/remix/ as well.']:[]),'Start the game. It builds about 150 MB of data, once. Leave the console on until it is done.'];
+  const steps=['Copy the CIA to the SD card and install it with FBI.','Copy your ROM to /3ds/remix/ on the SD card.',...(what==='empty'?['Copy rom.patch to /3ds/remix/ as well. It is in the smash-remix-build folder.']:[]),'Start the game. It builds about 150 MB of data, once. Leave the console on until it is done.'];
   $('card').replaceChildren(...steps.map(t=>Object.assign(document.createElement('li'),{textContent:t})));
 }
 for(const i of document.querySelectorAll('input[type=radio]'))i.onchange=draw;$('folder').oninput=draw;
