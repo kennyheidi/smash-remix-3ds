@@ -35,10 +35,16 @@ There is no wireless or online play.
 
 Use the [build page](https://kennyheidi.github.io/smash-remix-3ds/) or see [docs/BUILD-REMIX.md](docs/BUILD-REMIX.md). You need your ROM; the build script downloads [`rom.patch`](https://github.com/kennyheidi/smash-remix-3ds/releases/download/v1.0.3/rom.patch), the data of the added fighters and stages, by itself.
 
-## NOTICE
+## Is your work in here?
 
+If you made something that is used in this project and you don't want it included, it will be removed, even if it was shared publicly.
 
-IF YOU HAVE A MOD INVOLVED AND THIS AND DO NOT WANT TO HAVE IT INCLUDED EVEN THOUGH ITS PUBLIC PLEASE EMAIL ME AT HELENPARKER579@GMAIL.COM I WILL REMOVE WHAT EVER IS WANTED AS LONG AS THERE IS PROOF THAT YOU OWN IT OR ARE THE ORIGNAL CREATOR AND THE PROJECT DIDNT ORIGINATE FROM AI.
+Email helenparker579@gmail.com or [open an issue](../../issues) with:
+
+- what it is and where it is used
+- something that shows it is yours, such as a link to the original post or project
+
+If you are happy for it to stay but want the credit changed, write to the same address.
 
 ## Credits
 
