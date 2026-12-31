@@ -1,8 +1,7 @@
 smash-remix-update 1
-version 1.0.2
-news Shantae charges her fireball
-news Smarter CPUs, Tifa orb combos
-news Fidget spinner, What's New, fixes
-file cia-empty 2528192 eb720a26cccd9f47cc06d39e083607806753f586747ee74a74a46b1f6052cbe1 https://github.com/kennyheidi/smash-remix-3ds/releases/download/v1.0.2/SmashRemix-Empty.cia
-file rom.patch 10596547 6fd0caec514a8213f9586b1dd48c8ab50efbe0e2204f1a89cb54498034024731 https://github.com/kennyheidi/smash-remix-3ds/releases/download/v1.0.2/rom.patch
-file apk 24873511 f7dc339bb1b436d0aafff580d8563a07709185c07e2fabd41284cba5f802a38b https://github.com/kennyheidi/smash-remix-3ds/releases/download/v1.0.2/SmashRemixPlus-1.0.2.apk
+version 1.0.3
+news Young Zelda was removed:
+news her author rudely requested it
+file cia-empty 2524096 b8ae0ecd6a4d13035691137eeaaeb45209fec705b0ed728e0dd7c0415b3128b8 https://github.com/kennyheidi/smash-remix-3ds/releases/download/v1.0.3/SmashRemix-Empty.cia
+file rom.patch 8951221 df5ed5cbcf10d5587bad82f26f2f35c2c9d1cef986370222ac34b7ae1e270918 https://github.com/kennyheidi/smash-remix-3ds/releases/download/v1.0.3/rom.patch
+file apk 23637439 efb529397af7a101069f8c713f6d13cf7a3f4b8be355fb6c35d4b2ea8b64365c https://github.com/kennyheidi/smash-remix-3ds/releases/download/v1.0.3/SmashRemixPlus-1.0.3.apk
